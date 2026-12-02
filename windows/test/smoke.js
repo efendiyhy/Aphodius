@@ -54,6 +54,7 @@ const dbHandler = (req, res) => {
       if (req.headers['if-match'] === 'null_etag' && getAt(path) != null) { res.writeHead(412); return res.end('{"error":"conflict"}'); }
       const v = resolveSv(JSON.parse(body)); setAt(path, v); return res.end(JSON.stringify(v));
     }
+    if (req.method === 'POST') { const k = '-N' + String(Date.now()).padStart(15, '0') + Math.random().toString(36).slice(2, 6); setAt(path + '/' + k, resolveSv(JSON.parse(body))); return res.end(JSON.stringify({ name: k })); }
     if (req.method === 'DELETE') { setAt(path, null); return res.end('null'); }
     res.writeHead(405); res.end();
   });
@@ -159,6 +160,9 @@ app.whenReady().then(async () => {
     log.push('     status video: ' + JSON.stringify(st));
     if (!st || st.w !== 640) throw new Error('video tidak termuat: ' + JSON.stringify(st));
     if (!(st.t > 1)) throw new Error('video tidak berjalan');
+    const tc = await ev(`(function(){var e=document.querySelector('.titlecard'); return e ? e.innerText : ''})()`);
+    if (!tc) throw new Error('judul pembuka tidak tampil');
+    log.push('     judul pembuka: ' + JSON.stringify(tc));
     await shot('09-player');
     await ev(`document.querySelector('.player .pbtn[title]') ; true`);
   });
@@ -205,6 +209,37 @@ app.whenReady().then(async () => {
     await shot('13-lobby');
     await ev(`(function(){var i=document.querySelector('.chatin input'); i.value='Balasan host'; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));})()`); await wait(500);
     const chat = tree.rooms[c].chat; if (!Object.values(chat).some(m => m.m === 'Balasan host' && m.u === 'uidA')) throw new Error('pesan tidak terkirim ke server');
+    if (!(await ev(`(function(){var a=document.querySelectorAll('.chatlist .tx'); return a.length && a[a.length-1].innerText === 'Balasan host'})()`))) throw new Error('pesan baru bukan yang terakhir di daftar');
+    // teman hilang sinyal (tidak ada kabar 40 dtk) -> keterangan + notifikasi
+    setAt(`rooms/${c}/members/uidB`, { name: 'Teman', seen: Date.now() - 40000, voice: false, mic: false, buf: true });
+    await wait(600);
+    if (!(await ev(`document.body.innerText.includes('sinyal hilang')`))) throw new Error('status sinyal hilang tidak tampil');
+    if (!(await ev(`!!(Nobar.room.notice && /sinyal hilang/.test(Nobar.room.notice.text))`))) throw new Error('notifikasi sinyal hilang tidak muncul');
+    setAt(`rooms/${c}/members/uidB`, { name: 'Teman', seen: Date.now(), voice: false, mic: false, buf: true }); await wait(600);
+    if (!(await ev(`/tersambung lagi/.test(Nobar.room.notice.text)`))) throw new Error('notifikasi tersambung lagi tidak muncul');
+    // kirim gagal -> teks dikembalikan
+    await ev(`window.__fbreq = Fb.req; Fb.req = function(m){ return (m==='PUT' && String(arguments[1]).indexOf('/chat/')>=0) ? Promise.resolve({code:401,text:''}) : window.__fbreq.apply(Fb, arguments); }; true`);
+    await ev(`(function(){var i=document.querySelector('.chatin input'); i.value='Tidak terkirim'; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));})()`); await wait(400);
+    await ev(`Fb.req = window.__fbreq; true`);
+    if ((await ev(`document.querySelector('.chatin input').value`)) !== 'Tidak terkirim') throw new Error('teks pesan gagal tidak dikembalikan');
+    await ev(`document.querySelector('.chatin input').value=''`);
+  });
+  await step('teman: ID unik, tambah teman, chat pribadi', async () => {
+    await ev(`State.stack=[]; UI.go({t:'profile'})`); await wait(800);
+    const id = await ev('Friends.myId'); if (!/^[A-HJ-NP-Z2-9]{8}$/.test(id)) throw new Error('ID aneh ' + id);
+    if (tree.ids[id] !== 'uidA' || tree.users.uidA.id !== id) throw new Error('ID tidak tersimpan di server');
+    setAt('ids/TEMAN234', 'uidB'); setAt('users/uidB', { name: 'Budi', id: 'TEMAN234' });
+    await ev(`(function(){var i=[...document.querySelectorAll('input')].find(x=>/ID teman/.test(x.placeholder)); i.value='teman-234'; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));})()`); await wait(600);
+    if (!(await ev(`document.body.innerText.includes('Budi')`))) throw new Error('teman tidak tampil');
+    setAt('dm/uidA_uidB/-N000000000000001aa', { u: 'uidB', m: 'Halo, nonton yuk', t: Date.now() });
+    await ev(`UI.go({t:'dm', uid:'uidB'})`); await wait(800);
+    if (!(await ev(`document.body.innerText.includes('Halo, nonton yuk')`))) throw new Error('pesan teman tidak tampil');
+    await ev(`(function(){var i=document.querySelector('.dmbox input'); i.value='Ayo!'; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));})()`); await wait(800);
+    if (!Object.values(tree.dm.uidA_uidB).some(m => m.m === 'Ayo!' && m.u === 'uidA')) throw new Error('pesan tidak terkirim');
+    if (!tree.inbox || !tree.inbox.uidB || !tree.inbox.uidB.uidA) throw new Error('kotak masuk teman tidak diberi tahu');
+    if (!(await ev(`document.querySelector('.dmlist').innerText.includes('Ayo!')`))) throw new Error('pesan sendiri tidak tampil');
+    await shot('13b-chat-teman');
+    await ev('UI.back()');
   });
   await step('nobar: putar bersama mengikuti perintah teman', async () => {
     const c = global.__code;

@@ -837,7 +837,7 @@ fun BrowseScreen(s: AppState, series: Boolean, onOpen: (Film) -> Unit, onSearch:
 
 /* ---------------- PROFIL & PENGATURAN ---------------- */
 @Composable
-fun ProfileScreen(s: AppState, onBack: () -> Unit, onHistory: () -> Unit = {}) {
+fun ProfileScreen(s: AppState, onBack: () -> Unit, onHistory: () -> Unit = {}, onChat: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     var editName by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(s.nickname) }
@@ -933,6 +933,9 @@ fun ProfileScreen(s: AppState, onBack: () -> Unit, onHistory: () -> Unit = {}) {
                 Text("Ubah nama sapaan", color = C.Aqua, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp).clickable { editName = true })
             }
         }
+
+        SettingHeader("Teman")
+        FriendsSection(s, onChat)
 
         SettingHeader("Keamanan")
         SettingRow("Kunci aplikasi", if (s.lockEnabled) "Aktif — PIN $PIN_LEN digit" else "Mati", s.lockEnabled) {

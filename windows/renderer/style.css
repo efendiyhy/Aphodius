@@ -200,3 +200,19 @@ body.saver .poster img { image-rendering: auto; }
 .tcard { display: flex; align-items: flex-end; flex: none; }
 .tcard .rank { font-size: 120px; font-weight: 900; line-height: .8; color: rgba(0,0,0,.55); -webkit-text-stroke: 3px var(--muted); margin: 0 -18px 46px 0; z-index: 0; letter-spacing: -8px; }
 .tcard > :last-child { position: relative; z-index: 1; }
+
+/* Judul pembuka film */
+.titlecard { position: absolute; left: 48px; top: 40px; z-index: 6; pointer-events: none; max-width: 55%; animation: tcIn .6s ease-out; transition: opacity .8s; text-shadow: 0 2px 12px rgba(0,0,0,.7); }
+.titlecard .tt { font-size: 34px; font-weight: 800; line-height: 1.15; }
+.titlecard i { display: block; width: 72px; height: 4px; border-radius: 2px; background: var(--aqua); margin: 10px 0 8px; }
+.titlecard .tg { font-size: 15px; color: var(--muted); letter-spacing: .3px; }
+.titlecard.out { opacity: 0; }
+@keyframes tcIn { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+.mem .st.bad { color: #ff6b6b; }
+
+/* Teman & chat pribadi */
+.frid { font-family: ui-monospace, Consolas, monospace; font-size: 18px; letter-spacing: 2px; color: var(--aqua); }
+.fr { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--outline); }
+.fr .grow { flex: 1; }
+.frdot { width: 10px; height: 10px; border-radius: 50%; background: var(--aqua); }
+.dmbox { height: calc(100vh - 190px); max-width: 760px; }

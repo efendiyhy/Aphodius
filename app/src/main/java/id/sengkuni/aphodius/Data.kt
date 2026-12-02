@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -227,6 +228,7 @@ class Store(ctx: Context) {
 class AppState(ctx: Context) {
     val store = Store(ctx)
     val nobar = Nobar(ctx)
+    val friends by lazy { Friends(ctx, nobar.fb) { nickname } }
     var crashInfo by mutableStateOf<String?>(null)
     /** Kode ruangan dari link undangan aphodius://join/KODE, menunggu diproses setelah aplikasi siap. */
     var pendingJoin by mutableStateOf<String?>(null)
@@ -413,7 +415,7 @@ class AppState(ctx: Context) {
     fun updateEq(l: List<Float>) { eq = l; store.eq = l }
     fun saveCrop(c: List<Float>) { crop = c; store.crop = c; useCrop(c.any { it > 0.001f }) }
     fun clearCrop() { crop = listOf(0f, 0f, 0f, 0f); store.crop = crop; useCrop(false) }
-    fun saveNickname(n: String) { nickname = n.trim(); store.nickname = nickname }
+    fun saveNickname(n: String) { nickname = n.trim(); store.nickname = nickname; if (friends.myId.isNotEmpty()) kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { friends.publishName() } }
     fun setBiometricPref(b: Boolean) { biometric = b; store.biometric = b }
 
     fun setPin(pin: String) {

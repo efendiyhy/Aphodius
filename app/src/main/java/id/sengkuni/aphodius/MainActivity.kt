@@ -30,6 +30,7 @@ sealed interface Route {
     data object Profile : Route
     data class Nobar(val filmId: String? = null) : Route
     data object History : Route
+    data class Chat(val uid: String) : Route
 }
 
 class MainActivity : FragmentActivity() {
@@ -130,7 +131,21 @@ fun App(s: AppState) {
     LaunchedEffect(s.pendingJoin) { if (s.pendingJoin != null) stack = listOf(Route.Nobar()) }
     val top = stack.lastOrNull()
     BackHandler(enabled = top == null && tab != Tab.Home) { s.extraOpen = false; tab = Tab.Home }
-    BackHandler(enabled = top is Route.Detail || top is Route.Search) { stack = stack.dropLast(1) }
+    BackHandler(enabled = top is Route.Detail || top is Route.Search || top is Route.Chat) { stack = stack.dropLast(1) }
+    // pesan baru dari teman: cek tiap 45 detik selama aplikasi terbuka
+    val appCtx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) {
+        val told = HashMap<String, Long>()
+        while (true) {
+            kotlinx.coroutines.delay(45_000)
+            if (s.friends.list.isEmpty() || stack.lastOrNull() is Route.Chat) continue
+            runCatching { s.friends.unread() }.getOrNull()?.forEach { (k, t) ->
+                if (told[k] == t) return@forEach
+                told[k] = t
+                s.friends.list.firstOrNull { it.uid == k }?.let { android.widget.Toast.makeText(appCtx, "💬 Pesan baru dari ${it.name} (Profil → Teman)", android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
 
     fun open(f: Film) { stack = stack + Route.Detail(f.id) }
     fun play(f: Film) { stack = stack + Route.Play(f.id, if (f.isSeries) s.resumeEp(f) else -1) }
@@ -157,7 +172,8 @@ fun App(s: AppState) {
                 if (f == null) { stack = stack.dropLast(1) } else DetailScreen(f, s, onBack = { stack = stack.dropLast(1) }, onPlay = { play(f) }, onPlayEp = { i -> stack = stack + Route.Play(f.id, i) }, onNobar = { stack = stack + Route.Nobar(f.id) })
             }
             Route.Search -> SearchScreen(s, onBack = { stack = stack.dropLast(1) }, onOpen = ::open, onPlay = ::play)
-            Route.Profile -> ProfileScreen(s, onBack = { stack = stack.dropLast(1) }, onHistory = { stack = stack + Route.History })
+            Route.Profile -> ProfileScreen(s, onBack = { stack = stack.dropLast(1) }, onHistory = { stack = stack + Route.History }, onChat = { stack = stack + Route.Chat(it) })
+            is Route.Chat -> DmScreen(s, top.uid, onBack = { stack = stack.dropLast(1) })
             Route.History -> HistoryScreen(s, onBack = { stack = stack.dropLast(1) }, onOpen = ::open)
             is Route.Nobar -> NobarScreen(s, top.filmId, onBack = { stack = stack.dropLast(1) }, onWatch = { f -> stack = stack + Route.Play(f.id) })
             null -> Column(Modifier.fillMaxSize()) {

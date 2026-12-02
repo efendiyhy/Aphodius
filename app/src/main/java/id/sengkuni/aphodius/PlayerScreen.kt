@@ -297,13 +297,16 @@ fun PlayerScreen(film: Film, next: Film?, s: AppState, onBack: () -> Unit, onNex
             player.playWhenReady = room.pb.playing
         }
         LaunchedEffect(phase) {
+            var lastSeek = 0L
             while (phase == 1) {
                 delay(2500)
                 if (!lc.currentState.isAtLeast(Lifecycle.State.RESUMED)) continue
                 if (room.pb.playing) {
                     val e = room.expected()
                     if (!player.playWhenReady) player.playWhenReady = true
-                    if (player.playbackState == Player.STATE_READY && kotlin.math.abs(player.currentPosition - e) > 2500) player.seekTo(e)
+                    if (player.playbackState == Player.STATE_READY && kotlin.math.abs(player.currentPosition - e) > 2500 && System.currentTimeMillis() - lastSeek > 10_000) {
+                        lastSeek = System.currentTimeMillis(); player.seekTo(e)
+                    }
                 } else if (player.playWhenReady) {
                     player.playWhenReady = false
                     if (kotlin.math.abs(player.currentPosition - room.pb.pos) > 800) player.seekTo(room.pb.pos)
@@ -609,6 +612,24 @@ fun PlayerScreen(film: Film, next: Film?, s: AppState, onBack: () -> Unit, onNex
             if (s.floatChat) ChatOverlay(room, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 20.dp, top = 72.dp).fillMaxWidth(0.6f))
         }
         if (room != null && s.floatChat && phase == 1) ReactionLayer(room, Modifier.fillMaxSize())
+        if (room != null) NoticeBanner(room, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 110.dp))
+
+        // Judul pembuka ala bioskop: judul, garis warna tema, genre; 5 detik di kiri atas saat film mulai
+        var titleShown by remember { mutableStateOf(false) }
+        var titleOn by remember { mutableStateOf(false) }
+        LaunchedEffect(isPlaying) { if (isPlaying && !titleShown) { titleShown = true; titleOn = true; delay(5000); titleOn = false } }
+        androidx.compose.animation.AnimatedVisibility(
+            titleOn, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 28.dp, top = 24.dp).fillMaxWidth(0.6f),
+            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInHorizontally { -it / 6 }, exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(800)),
+        ) {
+            Column {
+                val sh = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = .7f), blurRadius = 12f)
+                Text(film.name, color = Color.White, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, style = androidx.compose.ui.text.TextStyle(shadow = sh))
+                Box(Modifier.padding(top = 8.dp, bottom = 6.dp).width(56.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(C.Aqua))
+                val g = film.genres.filter { it.trim().lowercase() !in setOf("21+", "extraordinary", "hd") }.take(3).joinToString(" · ")
+                if (g.isNotEmpty()) Text(g, color = C.Muted, fontSize = 14.sp, style = androidx.compose.ui.text.TextStyle(shadow = sh))
+            }
+        }
         if (room != null && (room.info?.gather ?: 0L) > 0) {
             val waitN = room.members.count { it.buf }
             Text("Menunggu semua siap… ($waitN belum siap)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,

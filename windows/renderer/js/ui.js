@@ -422,7 +422,9 @@ function profileScreen(state) {
   var nm = h('input', { class: 'field', value: App.nickname, maxlength: 24, placeholder: 'Nama sapaan' });
   page.append(h('div', { class: 'panel' }, h('div', { style: { display: 'flex', gap: '14px', alignItems: 'center' } }, avatar(App.nickname, 56),
     h('div', { style: { flex: 1 } }, h('h4', {}, 'Nama sapaan'), nm)),
-    h('div', { class: 'acts', style: { marginTop: '12px' } }, btn('SIMPAN', null, true, function () { App.set('nickname', nm.value.trim()); toast('Nama disimpan'); rer(); }))));
+    h('div', { class: 'acts', style: { marginTop: '12px' } }, btn('SIMPAN', null, true, function () { App.set('nickname', nm.value.trim()); Friends.publishName(); toast('Nama disimpan'); rer(); }))));
+
+  page.append(friendsPanel(state));
 
   /* kunci aplikasi */
   var lockPanel = h('div', { class: 'panel' }, h('h4', {}, 'Kunci aplikasi (PIN)'));

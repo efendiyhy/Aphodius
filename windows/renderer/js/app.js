@@ -74,6 +74,7 @@ function screenFor(r) {
     case 'profile': return profileScreen(State);
     case 'history': return historyScreen(State);
     case 'nobar': return nobarScreen(State);
+    case 'dm': return dmScreen(r.uid, State);
     case 'queue': return queueScreen(State);
     case 'all': return allScreen(r);
   }

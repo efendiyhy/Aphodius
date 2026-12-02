@@ -82,6 +82,16 @@ function createPlayer(opts) {
   var pub = function () { if (room) room.publish(!video.paused, pos()); };
 
   /* ---- memuat ---- */
+  /* Judul pembuka ala bioskop: judul, garis warna tema, genre; 5 detik di kiri atas saat film mulai */
+  var titleShown = false;
+  video.addEventListener('playing', function () {
+    if (titleShown) return; titleShown = true;
+    var g = (film.genres || []).filter(function (x) { return !/^(21\+|extraordinary|hd)$/i.test(x.trim()); }).slice(0, 3).join(' · ');
+    var el = h('div', { class: 'titlecard' }, h('div', { class: 'tt' }, film.name), h('i'), g ? h('div', { class: 'tg' }, g) : null);
+    stage.append(el);
+    setTimeout(function () { el.classList.add('out'); }, 5000);
+    setTimeout(function () { el.remove(); }, 5800);
+  });
   function destroyHls() { if (hls) { try { hls.destroy(); } catch (e) {} hls = null; } }
   function startPlay(v, seekMs, keepPlaying) {
     pvReady = false; if (pv) { pv.removeAttribute('src'); pv = null; }
@@ -592,12 +602,14 @@ function createPlayer(opts) {
         timers.push(gatherLoop);
       }
     }));
+    var lastSync = 0;
     every(function () { // koreksi berkala
       if (phase !== 1 || document.visibilityState !== 'visible') return;
       if (room.pb.playing) {
         var e = room.expected();
         if (video.paused) video.play().catch(function () {});
-        if (video.readyState >= 3 && Math.abs(pos() - e) > 2500) video.currentTime = e / 1000;
+        // jeda 10 dtk antar lompatan: di koneksi lambat tiap lompatan memicu buffering lagi, video terlihat macet/hilang
+        if (video.readyState >= 3 && Math.abs(pos() - e) > 2500 && Date.now() - lastSync > 10000) { lastSync = Date.now(); video.currentTime = e / 1000; }
       } else if (!video.paused) { video.pause(); if (Math.abs(pos() - room.pb.pos) > 800) video.currentTime = room.pb.pos / 1000; }
     }, 2500);
     var rdy = function () { room.setReady(phase === 1 && !(buffering && video.readyState < 3)); };

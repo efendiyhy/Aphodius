@@ -48,6 +48,36 @@
           }
         }
       }
+    },
+    "ids": {
+      "$id": {
+        ".read": "auth != null",
+        ".write": "auth != null && !data.exists() && newData.val() === auth.uid"
+      }
+    },
+    "users": {
+      "$uid": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.child('name').isString() && newData.child('name').val().length <= 30"
+      }
+    },
+    "dm": {
+      "$pair": {
+        ".read": "auth != null && ($pair.beginsWith(auth.uid + '_') || $pair.endsWith('_' + auth.uid))",
+        "$msg": {
+          ".write": "auth != null && !data.exists() && newData.child('u').val() === auth.uid && ($pair.beginsWith(auth.uid + '_') || $pair.endsWith('_' + auth.uid))",
+          ".validate": "newData.child('m').isString() && newData.child('m').val().length <= 500"
+        }
+      }
+    },
+    "inbox": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$from": {
+          ".write": "auth != null && (auth.uid === $from || auth.uid === $uid)"
+        }
+      }
     }
   }
 }

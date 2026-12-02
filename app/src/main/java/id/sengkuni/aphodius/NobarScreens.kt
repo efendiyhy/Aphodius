@@ -106,7 +106,7 @@ fun VideoStrip(room: NobarRoom, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TextInput(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, caps: Boolean = false, focus: androidx.compose.ui.focus.FocusRequester? = null, onDone: () -> Unit = {}) {
+internal fun TextInput(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, caps: Boolean = false, focus: androidx.compose.ui.focus.FocusRequester? = null, onDone: () -> Unit = {}) {
     Box(modifier.clip(RoundedCornerShape(12.dp)).background(C.SurfaceHigh).padding(horizontal = 14.dp, vertical = 12.dp)) {
         if (value.isEmpty()) Text(hint, color = C.Subtle, fontSize = 14.sp)
         BasicTextField(
@@ -128,8 +128,16 @@ fun ChatBox(room: NobarRoom, modifier: Modifier = Modifier, size: Int = 15) {
     val kb = LocalSoftwareKeyboardController.current
     // Setelah kirim, kolom tulis tetap fokus dan keyboard tetap terbuka
     var replyTo by remember { mutableStateOf<NbMsg?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val send: () -> Unit = {
-        if (draft.isNotBlank()) { room.send(draft, replyTo); draft = ""; replyTo = null }
+        if (draft.isNotBlank()) {
+            val text = draft
+            room.send(text, replyTo) { msg ->
+                if (draft.isEmpty()) draft = text // kembalikan teks supaya tidak hilang
+                android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
+            }
+            draft = ""; replyTo = null
+        }
         runCatching { fr.requestFocus() }
         kb?.show()
     }
@@ -195,10 +203,14 @@ fun MemberStrip(room: NobarRoom, modifier: Modifier = Modifier) {
             ) {
                 Box {
                     Avatar(m.name, 34)
-                    Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(androidx.compose.foundation.shape.CircleShape).background(C.Navy).padding(2.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (m.buf) C.Gold else Color(0xFF3DDC84)))
+                    val hl = room.healthOf(m)
+                    val dot = when { hl == "lost" -> Color(0xFFFF6B6B); m.buf || hl != "ok" -> C.Gold; else -> Color(0xFF3DDC84) }
+                    Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(androidx.compose.foundation.shape.CircleShape).background(C.Navy).padding(2.dp).clip(androidx.compose.foundation.shape.CircleShape).background(dot))
                 }
                 Text((if (m.uid == room.info?.host) "★ " else "") + m.name.take(9), color = Color.White, fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
-                Text(if (m.buf) "buffering" else "siap", color = if (m.buf) C.Gold else C.Muted, fontSize = 12.sp)
+                val hl = room.healthOf(m)
+                val label = when { hl == "lost" -> "sinyal hilang"; hl == "slow" -> "lemot"; m.buf -> "buffering"; hl == "weak" -> "sinyal lemah"; else -> "siap" }
+                Text(label, color = if (hl == "lost") Color(0xFFFF6B6B) else if (label == "siap") C.Muted else C.Gold, fontSize = 12.sp)
             }
         }
     }
@@ -211,6 +223,20 @@ fun MemberStrip(room: NobarRoom, modifier: Modifier = Modifier) {
             confirmButton = { Text("KELUARKAN", color = C.Aqua, fontWeight = FontWeight.Black, fontSize = 13.sp, modifier = Modifier.clickable { room.kick(m.uid); target = null }.padding(12.dp)) },
             dismissButton = { Text("BATAL", color = C.Muted, fontSize = 13.sp, modifier = Modifier.clickable { target = null }.padding(12.dp)) },
         )
+    }
+}
+
+/** Pengumuman kondisi teman (sinyal hilang, lemot, tersambung lagi): tampil 4 detik. */
+@Composable
+fun NoticeBanner(room: NobarRoom, modifier: Modifier = Modifier) {
+    val n = room.notice
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(n) { if (n != null && System.currentTimeMillis() - n.second < 5000) { show = true; kotlinx.coroutines.delay(4000); show = false } }
+    // waktu "kini" berubah tanpa event jaringan: periksa ulang tiap 5 dtk supaya status "sinyal hilang" muncul walau teman diam
+    LaunchedEffect(room) { while (true) { kotlinx.coroutines.delay(5000); room.recheck() } }
+    androidx.compose.animation.AnimatedVisibility(show && n != null, modifier, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+        Text(n?.first ?: "", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = .72f)).padding(horizontal = 14.dp, vertical = 8.dp))
     }
 }
 
@@ -468,6 +494,7 @@ fun NobarScreen(s: AppState, filmId: String?, onBack: () -> Unit, onWatch: (Film
             })
         }
         if (room.status == "offline") Text("Koneksi terputus, mencoba menyambung lagi…", color = C.Gold, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        NoticeBanner(room, Modifier.padding(top = 6.dp))
         Spacer(Modifier.height(10.dp))
         LobbyPanel(room, Modifier.weight(1f))
         Spacer(Modifier.height(8.dp))

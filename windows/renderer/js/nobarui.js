@@ -8,10 +8,11 @@ function memberStrip(room, canKick) {
   room.members.forEach(function (m) {
     var st = room.peerState[m.uid];
     var isHost = room.info && room.info.host === m.uid;
-    var status = m.buf ? 'menunggu' : 'siap';
+    var hl = room.healthOf(m), bad = m.buf || hl !== 'ok';
+    var status = hl === 'lost' ? 'sinyal hilang' : hl === 'slow' ? 'lemot (buffering)' : m.buf ? 'menunggu' : hl === 'weak' ? 'sinyal lemah' : 'siap';
     var el = h('div', { class: 'mem' + (room.speaking && room.speaking[m.uid] ? ' speaking' : ''), 'data-uid': m.uid }, avatar(m.name, 28),
       h('div', {}, h('div', { style: { display: 'flex', alignItems: 'center' } }, m.name + (m.uid === room.me ? ' (kamu)' : '') + (isHost ? ' ★' : ''), h('span', { class: 'eq' }, h('i'), h('i'), h('i'))),
-        h('div', { class: 'st ' + (m.buf ? 'wait' : 'ok') }, status + (m.voice ? (m.mic ? ' · 🎙' : ' · 🔇') : '') + (st && m.voice && m.uid !== room.me ? ' · ' + st : ''))));
+        h('div', { class: 'st ' + (hl === 'lost' ? 'bad' : bad ? 'wait' : 'ok') }, status + (m.voice ? (m.mic ? ' · 🎙' : ' · 🔇') : '') + (st && m.voice && m.uid !== room.me ? ' · ' + st : ''))));
     if (m.uid !== room.me && m.voice && room.voice) {
       var vr = h('input', { type: 'range', min: 0, max: 100, class: 'vol pv', title: 'Volume suara ' + m.name, value: Math.round(room.voice.getVol(m.uid) * 100) });
       vr.addEventListener('input', function () { room.voice.setVol(m.uid, vr.value / 100); });
@@ -42,7 +43,14 @@ function chatBox(room, fontSize) {
       h('button', { class: 'iconbtn', title: 'Batal membalas', onclick: function () { setReply(null); } }, icon('close', 14)));
     inp.focus();
   };
-  var send = function () { var v = inp.value; if (!v.trim()) return; room.send(v, replyTo); inp.value = ''; setReply(null); /* fokus dipertahankan */ };
+  var send = function () {
+    var v = inp.value; if (!v.trim()) return;
+    var rep = replyTo; inp.value = ''; setReply(null); /* fokus dipertahankan */
+    Promise.resolve(room.send(v, rep)).catch(function () {
+      if (!inp.value) inp.value = v; // kembalikan teks supaya tidak hilang
+      toast(room.status === 'offline' ? 'Pesan belum terkirim: koneksi terputus. Coba kirim lagi.' : 'Pesan gagal terkirim. Coba kirim lagi.', 3500);
+    });
+  };
   inp.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') send(); });
   var box = h('div', { class: 'chatbox' }, list, bar, h('div', { class: 'chatin' }, inp, h('button', { class: 'iconbtn', onclick: function () { send(); inp.focus(); } }, icon('send', 18))));
   var lastKey = '';

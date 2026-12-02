@@ -106,15 +106,34 @@ NobarRoom.prototype = {
   stamp: function (p) { return p.seq + '_' + p.by; },
 
   memberBody: function () {
-    return JSON.stringify({ name: (this.nick() || '').trim() || 'Tamu', seen: SV, voice: this.voiceOn, mic: this.voiceOn && this.micOn, buf: this.myBuf, cam: this.voiceOn && this.camOn });
+    return JSON.stringify({ name: (this.nick() || '').trim() || 'Tamu', seen: SV, rtt: Math.min(this.rtt || 0, 99999), voice: this.voiceOn, mic: this.voiceOn && this.micOn, buf: this.myBuf, cam: this.voiceOn && this.camOn });
   },
   async heartbeat() {
     try {
       var t0 = Date.now();
       var r = await Fb.req('PUT', 'rooms/' + this.code + '/members/' + this.me, this.memberBody());
       var t1 = Date.now();
-      if (r.code === 200) { var sv = Number(JSON.parse(r.text).seen || 0); if (sv > 0) this.offset = sv - (t0 + t1) / 2; this.joined = true; }
-    } catch (e) { /* abaikan */ }
+      if (r.code === 200) { var sv = Number(JSON.parse(r.text).seen || 0); if (sv > 0) this.offset = sv - (t0 + t1) / 2; this.joined = true; this.rtt = t1 - t0; }
+    } catch (e) { this.rtt = 99999; }
+    this.checkHealth();
+  },
+  /** Kondisi teman: 'lost' = tidak ada kabar >25 dtk, 'slow' = buffering saat film jalan, 'weak' = jeda jaringan >1,5 dtk. Perubahan diumumkan. */
+  healthOf: function (m) {
+    if (m.uid === this.me) return this.rtt > 1500 ? 'weak' : 'ok';
+    if (m.seen && this.serverNow() - m.seen > 25000) return 'lost';
+    if (m.buf && this.pb.playing) return 'slow';
+    return m.rtt > 1500 ? 'weak' : 'ok';
+  },
+  checkHealth: function () {
+    var self = this, prev = this.health || null, cur = {};
+    this.members.forEach(function (m) {
+      var hNow = self.healthOf(m); cur[m.uid] = hNow;
+      if (!prev || m.uid === self.me || prev[m.uid] === undefined || prev[m.uid] === hNow) return;
+      var msg = hNow === 'lost' ? '📡 ' + m.name + ': sinyal hilang' : hNow === 'slow' ? '🐢 ' + m.name + ': koneksi lemot, sedang buffering'
+        : hNow === 'weak' ? '📶 ' + m.name + ': sinyal lemah' : prev[m.uid] === 'lost' ? '✅ ' + m.name + ' tersambung lagi' : '';
+      if (msg) { self.notice = { text: msg, at: Date.now() }; if (typeof toast === 'function') toast(msg, 3500); }
+    });
+    this.health = cur;
   },
   async enter() {
     var t0 = Date.now();
@@ -145,6 +164,7 @@ NobarRoom.prototype = {
   },
 
   async streamLoop() {
+    var wd = null;
     while (!this.closed) {
       try {
         var t = await Fb.token(); var base = await Fb.db();
@@ -152,10 +172,13 @@ NobarRoom.prototype = {
         var res = await fetch(base + '/rooms/' + this.code + '.json?auth=' + t, { headers: { Accept: 'text/event-stream' }, signal: this.abort.signal, cache: 'no-store' });
         if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
         this.status = 'online'; this.emit();
-        var rd = res.body.getReader(), dec = new TextDecoder(), buf = '', ev = '';
+        var rd = res.body.getReader(), dec = new TextDecoder(), buf = '', ev = '', ab = this.abort;
+        // Firebase mengirim keep-alive tiap ~30 dtk; 45 dtk tanpa data = sambungan mati diam-diam (Wi-Fi ganti, laptop tidur)
+        var lastData = Date.now(); wd = setInterval(function () { if (Date.now() - lastData > 45000) try { ab.abort(); } catch (e) {} }, 5000);
         while (true) {
-          var chunk = await rd.read();
-          if (chunk.done) break;
+          var chunk;
+          try { chunk = await rd.read(); } finally { lastData = Date.now(); }
+          if (chunk.done) { clearInterval(wd); break; }
           buf += dec.decode(chunk.value, { stream: true });
           var lines = buf.split('\n'); buf = lines.pop();
           for (var i = 0; i < lines.length; i++) {
@@ -166,6 +189,7 @@ NobarRoom.prototype = {
           if (this.closed) return;
         }
       } catch (e) { /* sambung ulang */ }
+      clearInterval(wd);
       if (this.closed || this.status === 'closed') return;
       this.status = 'offline'; this.emit();
       await sleep(1500);
@@ -217,19 +241,20 @@ NobarRoom.prototype = {
     var m = r.members || {};
     Object.keys(m).forEach(function (k) {
       var o = m[k]; if (!o || typeof o !== 'object') return;
-      ms.push({ uid: k, name: o.name || 'Tamu', seen: Number(o.seen) || 0, voice: o.voice === true, mic: o.mic === true, buf: o.buf !== false, cam: o.cam === true });
+      ms.push({ uid: k, name: o.name || 'Tamu', seen: Number(o.seen) || 0, rtt: Number(o.rtt) || 0, voice: o.voice === true, mic: o.mic === true, buf: o.buf !== false, cam: o.cam === true });
     });
     var host = this.info && this.info.host;
     ms.sort(function (a, b) { return ((a.uid !== host) - (b.uid !== host)) || a.name.toLowerCase().localeCompare(b.name.toLowerCase()); });
     this.members = ms;
     var cs = [], rs = [];
     var c = r.chat || {};
-    Object.keys(c).sort().slice(-160).forEach(function (k) {
+    Object.keys(c).sort().forEach(function (k) {
       var o = c[k]; if (!o) return;
       var isR = o.k === 'r';
       var msg = { id: k, uid: o.u || '', name: o.n || '', text: o.m || '', react: isR, q: o.q || '', qn: o.qn || '', qm: o.qm || '' };
       (isR ? rs : cs).push(msg);
     });
+    cs = cs.slice(-160);
     var lastC = this.chat.length ? this.chat[this.chat.length - 1].id : null;
     var lastR = this.reactions.length ? this.reactions[this.reactions.length - 1].id : null;
     var newReact = rs.length && rs[rs.length - 1].id !== lastR;
@@ -254,6 +279,7 @@ NobarRoom.prototype = {
       });
     }
     if (this.voice) this.voice.sync(ms);
+    this.checkHealth();
     this.emit();
   },
 
@@ -270,15 +296,17 @@ NobarRoom.prototype = {
     this.put('info/ctl', JSON.stringify(all ? 'all' : 'host'));
     this.info = Object.assign({}, this.info, { ctl: all ? 'all' : 'host' }); this.emit();
   },
-  _id: function () { return Date.now() + '_' + this.me.slice(0, 4); },
+  // kunci = waktu server (jam lokal + selisih dari heartbeat): urutan benar walau jam PC salah, dan tetap cocok dengan versi lama
+  _id: function () { return Math.floor(this.serverNow()) + '_' + this.me.slice(0, 4); },
   send: function (text, reply) {
     var t = String(text).trim().slice(0, 300); if (!t) return;
     var b = { u: this.me, n: (this.nick() || '').trim() || 'Tamu', m: t };
     if (reply) { b.q = reply.id; b.qn = reply.name.slice(0, 30); b.qm = reply.text.slice(0, 80); }
-    this.put('chat/' + this._id(), JSON.stringify(b));
+    // Mengembalikan Promise: gagal -> pemanggil mengembalikan teks dan memberi tahu
+    return Fb.req('PUT', 'rooms/' + this.code + '/chat/' + this._id(), JSON.stringify(b)).then(function (r) { if (r.code !== 200) throw new Error('kode ' + r.code); });
   },
   react: function (emoji) {
-    this.put('chat/' + this._id(), JSON.stringify({ u: this.me, n: (this.nick() || '').trim() || 'Tamu', m: String(emoji).slice(0, 8), k: 'r' }));
+    Fb.req('PUT', 'rooms/' + this.code + '/chat/' + this._id(), JSON.stringify({ u: this.me, n: (this.nick() || '').trim() || 'Tamu', m: String(emoji).slice(0, 8), k: 'r' })).catch(function () {});
   },
   kick: function (uid) {
     if (!this.isHost || uid === this.me) return;
@@ -459,7 +487,14 @@ VoiceEngine.prototype = {
     if (this.stopped) return;
     var live = {}; var room = this.room;
     members.forEach(function (m) { if (m.voice && m.uid !== room.me) live[m.uid] = true; });
-    var self = this;
+    var self = this, now = Date.now();
+    // teman bersuara tanpa sambungan >8 dtk (mis. sempat hilang sinyal): uid terkecil menawarkan ulang, jadi tidak tabrakan
+    this.missing = this.missing || {};
+    Object.keys(live).forEach(function (k) {
+      if (self.peers[k]) { delete self.missing[k]; return; }
+      if (!self.missing[k]) self.missing[k] = now;
+      else if (room.me < k && now - self.missing[k] > 8000) { self.missing[k] = now; self.connect(k); }
+    });
     Object.keys(this.peers).forEach(function (k) {
       if (live[k]) return;
       try { self.peers[k].close(); } catch (e) {}
@@ -528,7 +563,7 @@ var Nobar = {
       if (ms.code === 200 && ms.text !== 'null') {
         var j = JSON.parse(ms.text), now = Date.now(), keys = Object.keys(j);
         var seen = function (k) { return Number((j[k] || {}).seen) || 0; };
-        keys.filter(function (k) { return now - seen(k) > 90000 && k !== Fb.uid; }).forEach(function (k) { Fb.req('DELETE', 'rooms/' + code + '/members/' + k).catch(function () {}); });
+        keys.filter(function (k) { return now - seen(k) > 600000 && k !== Fb.uid; }).forEach(function (k) { Fb.req('DELETE', 'rooms/' + code + '/members/' + k).catch(function () {}); });
         var alive = keys.filter(function (k) { return now - seen(k) <= 90000 && k !== Fb.uid; }).length;
         if (alive >= MAX_MEMBERS) { this.error = 'Ruangan penuh (maks ' + MAX_MEMBERS + ' orang)'; return false; }
       }

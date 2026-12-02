@@ -57,14 +57,14 @@ private val DB_CANDIDATES = listOf(
     "https://ekinstru-default-rtdb.asia-southeast1.firebasedatabase.app",
     "https://ekinstru-default-rtdb.europe-west1.firebasedatabase.app",
 )
-private const val CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-private val SV = JSONObject().put(".sv", "timestamp")
+internal const val CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+internal val SV = JSONObject().put(".sv", "timestamp")
 
 data class NbInfo(val host: String, val filmId: String, val filmName: String, val ctl: String, val created: Long, val gather: Long = 0)
 data class NbPb(val playing: Boolean, val pos: Long, val at: Long, val seq: Long, val by: String) {
     val stamp: String get() = "${seq}_$by"
 }
-data class NbMember(val uid: String, val name: String, val seen: Long, val voice: Boolean, val mic: Boolean, val buf: Boolean = true, val cam: Boolean = false)
+data class NbMember(val uid: String, val name: String, val seen: Long, val voice: Boolean, val mic: Boolean, val buf: Boolean = true, val cam: Boolean = false, val rtt: Long = 0)
 data class NbHist(val code: String, val filmId: String, val filmName: String, val host: Boolean)
 data class NbMsg(val id: String, val uid: String, val name: String, val text: String, val react: Boolean = false, val q: String = "", val qn: String = "", val qm: String = "")
 
@@ -162,7 +162,7 @@ class Fb(ctx: Context) {
         return withContext(Dispatchers.IO) {
             val c = URL("$base/$path.json?auth=$t").openConnection() as HttpURLConnection
             c.setRequestProperty("Accept", "text/event-stream")
-            c.connectTimeout = 15000; c.readTimeout = 75000
+            c.connectTimeout = 15000; c.readTimeout = 45000 // keep-alive Firebase ~30 dtk; lebih lama = sambungan mati diam-diam
             c
         }
     }
@@ -210,7 +210,7 @@ class NobarRoom(private val fb: Fb, val code: String, private val nick: () -> St
     }
 
     private fun memberJson(): JSONObject = JSONObject()
-        .put("name", nick().ifBlank { "Tamu" }).put("seen", SV).put("voice", voiceOn).put("mic", voiceOn && micOn).put("buf", myBuf).put("cam", camOn && voiceOn)
+        .put("name", nick().ifBlank { "Tamu" }).put("seen", SV).put("rtt", rtt.coerceAtMost(99_999)).put("voice", voiceOn).put("mic", voiceOn && micOn).put("buf", myBuf).put("cam", camOn && voiceOn)
 
     private suspend fun heartbeat() {
         runCatching {
@@ -221,8 +221,45 @@ class NobarRoom(private val fb: Fb, val code: String, private val nick: () -> St
                 val sv = JSONObject(r.second).optLong("seen", 0L)
                 if (sv > 0) offset = sv - (t0 + t1) / 2
                 joined = true
+                rtt = t1 - t0
             }
+        }.onFailure { rtt = 99_999 }
+        checkHealth()
+    }
+
+    // ---------- kondisi teman ----------
+    @Volatile private var rtt = 0L
+    private var health: Map<String, String>? = null
+    /** Pengumuman terakhir (mis. "Budi: sinyal hilang"), ditampilkan di pemutar dan lobi. */
+    var notice by mutableStateOf<Pair<String, Long>?>(null)
+
+    /** "lost" = tidak ada kabar >25 dtk, "slow" = buffering saat film jalan, "weak" = jeda jaringan >1,5 dtk, "ok". */
+    fun healthOf(m: NbMember): String = when {
+        m.uid == me -> if (rtt > 1500) "weak" else "ok"
+        m.seen > 0 && serverNow() - m.seen > 25_000 -> "lost"
+        m.buf && pb.playing -> "slow"
+        m.rtt > 1500 -> "weak"
+        else -> "ok"
+    }
+
+    fun recheck() = checkHealth()
+
+    private fun checkHealth() {
+        val prev = health
+        val cur = members.associate { it.uid to healthOf(it) }
+        if (prev != null) members.forEach { m ->
+            val p = prev[m.uid] ?: return@forEach
+            val n = cur[m.uid]
+            if (m.uid == me || p == n) return@forEach
+            val msg = when (n) {
+                "lost" -> "📡 ${m.name}: sinyal hilang"
+                "slow" -> "🐢 ${m.name}: koneksi lemot, sedang buffering"
+                "weak" -> "📶 ${m.name}: sinyal lemah"
+                else -> if (p == "lost") "✅ ${m.name} tersambung lagi" else null
+            } ?: return@forEach
+            notice = msg to System.currentTimeMillis()
         }
+        health = cur
     }
 
     /** Dipanggil saat bergabung: tulis data anggota pertama kali. Mengembalikan pesan galat atau null. */
@@ -332,7 +369,7 @@ class NobarRoom(private val fb: Fb, val code: String, private val nick: () -> St
         val ms = ArrayList<NbMember>()
         r.optJSONObject("members")?.let { m ->
             m.keys().forEach { k ->
-                m.optJSONObject(k)?.let { o -> ms.add(NbMember(k, o.optString("name", "Tamu"), o.optLong("seen"), o.optBoolean("voice"), o.optBoolean("mic"), o.optBoolean("buf", true), o.optBoolean("cam"))) }
+                m.optJSONObject(k)?.let { o -> ms.add(NbMember(k, o.optString("name", "Tamu"), o.optLong("seen"), o.optBoolean("voice"), o.optBoolean("mic"), o.optBoolean("buf", true), o.optBoolean("cam"), o.optLong("rtt"))) }
             }
         }
         val h = info?.host
@@ -340,7 +377,7 @@ class NobarRoom(private val fb: Fb, val code: String, private val nick: () -> St
         val cs = ArrayList<NbMsg>()
         val rs = ArrayList<NbMsg>()
         r.optJSONObject("chat")?.let { c ->
-            c.keys().asSequence().sorted().toList().takeLast(160).forEach { k ->
+            c.keys().asSequence().sorted().toList().forEach { k ->
                 c.optJSONObject(k)?.let { o ->
                     val isR = o.optString("k") == "r"
                     val m = NbMsg(k, o.optString("u"), o.optString("n"), o.optString("m"), isR, o.optString("q"), o.optString("qn"), o.optString("qm"))
@@ -348,7 +385,9 @@ class NobarRoom(private val fb: Fb, val code: String, private val nick: () -> St
                 }
             }
         }
-        if (cs.size != chat.size || cs.lastOrNull()?.id != chat.lastOrNull()?.id) chat = cs
+        // reaksi tidak ikut memakan jatah 160 pesan terakhir
+        val cl = cs.takeLast(160)
+        if (cl.size != chat.size || cl.lastOrNull()?.id != chat.lastOrNull()?.id) chat = cl
         if (rs.lastOrNull()?.id != reactions.lastOrNull()?.id) reactions = rs.takeLast(20)
         // dikeluarkan host?
         if (!isHost && r.optJSONObject("kick")?.has(me) == true && !kicked) {
@@ -368,6 +407,7 @@ class NobarRoom(private val fb: Fb, val code: String, private val nick: () -> St
             }
         }
         voice?.sync(ms)
+        checkHealth()
     }
 
     // ---------- aksi ----------
@@ -384,19 +424,28 @@ class NobarRoom(private val fb: Fb, val code: String, private val nick: () -> St
         info = info?.copy(ctl = if (all) "all" else "host")
     }
 
-    fun send(text: String, reply: NbMsg? = null) {
+    /** Kunci pesan dari waktu server (jam lokal + selisih dari heartbeat): urutan benar walau jam HP salah, cocok dengan versi lama. */
+    private fun msgId() = "${serverNow()}_${me.take(4)}"
+
+    /** Kirim chat. onFail dipanggil (di thread utama) bila server menolak atau koneksi putus, supaya teks bisa dikembalikan. */
+    fun send(text: String, reply: NbMsg? = null, onFail: (String) -> Unit = {}) {
         val t = text.trim().take(300)
         if (t.isEmpty()) return
-        val id = "${System.currentTimeMillis()}_${me.take(4)}"
+        val id = msgId()
         val j = JSONObject().put("u", me).put("n", nick().ifBlank { "Tamu" }).put("m", t)
         if (reply != null) j.put("q", reply.id).put("qn", reply.name.take(30)).put("qm", reply.text.take(80))
         val body = j.toString()
-        scope.launch { runCatching { fb.req("PUT", "rooms/$code/chat/$id", body) } }
+        scope.launch {
+            val ok = runCatching { fb.req("PUT", "rooms/$code/chat/$id", body).first == 200 }.getOrDefault(false)
+            if (!ok) post { onFail(if (status == "offline") "Pesan belum terkirim: koneksi terputus. Coba kirim lagi." else "Pesan gagal terkirim. Coba kirim lagi.") }
+        }
     }
+
+    private fun post(block: () -> Unit) { android.os.Handler(android.os.Looper.getMainLooper()).post(block) }
 
     /** Reaksi emoji: disimpan di jalur chat dengan penanda k = "r", ditampilkan melayang. */
     fun react(emoji: String) {
-        val id = "${System.currentTimeMillis()}_${me.take(4)}"
+        val id = msgId()
         val body = JSONObject().put("u", me).put("n", nick().ifBlank { "Tamu" }).put("m", emoji.take(8)).put("k", "r").toString()
         scope.launch { runCatching { fb.req("PUT", "rooms/$code/chat/$id", body) } }
     }
@@ -502,6 +551,8 @@ class VoiceEngine(private val ctx: Context, private val room: NobarRoom) {
     private var capturer: CameraVideoCapturer? = null
     private var helper: SurfaceTextureHelper? = null
     private val peers = HashMap<String, PeerConnection>()
+    private val pcRef = java.util.concurrent.ConcurrentHashMap<String, PeerConnection>()
+    private val missing = HashMap<String, Long>()
     private val remoteSet = HashSet<String>()
     private val pending = HashMap<String, MutableList<IceCandidate>>()
     private val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -641,11 +692,15 @@ class VoiceEngine(private val ctx: Context, private val room: NobarRoom) {
                     PeerConnection.PeerConnectionState.CLOSED -> "tutup"
                     else -> "menyambung"
                 }
+                // gagal total: uid terkecil menyambung ulang setelah 2 dtk (tanpa ini suara/video hilang permanen)
+                if (s == PeerConnection.PeerConnectionState.FAILED && room.me < uid) {
+                    Thread { Thread.sleep(2000); post { if (!stopped && peers[uid] === pcRef[uid]) connect(uid) } }.start()
+                }
             }
         }) ?: return null
         track?.let { pc.addTrack(it, listOf("s0")) }
         vTrack?.let { pc.addTrack(it, listOf("s0")) }
-        peers[uid] = pc
+        peers[uid] = pc; pcRef[uid] = pc
         room.peerState[uid] = "menyambung"
         return pc
     }
@@ -715,7 +770,15 @@ class VoiceEngine(private val ctx: Context, private val room: NobarRoom) {
             if (stopped) return@post
             val live = members.filter { it.voice && it.uid != room.me }.map { it.uid }.toSet()
             peers.keys.filter { it !in live }.forEach { k ->
-                peers.remove(k)?.close(); remoteSet.remove(k); pending.remove(k); room.peerState.remove(k)
+                peers.remove(k)?.close(); remoteSet.remove(k); pending.remove(k); room.peerState.remove(k); room.videos.remove(k)
+            }
+            // teman bersuara tanpa sambungan >8 dtk (mis. sempat hilang sinyal): uid terkecil menawarkan ulang supaya tidak tabrakan
+            val now = System.currentTimeMillis()
+            live.forEach { k ->
+                if (peers.containsKey(k)) { missing.remove(k); return@forEach }
+                val t = missing[k]
+                if (t == null) missing[k] = now
+                else if (room.me < k && now - t > 8000) { missing[k] = now; connect(k) }
             }
         }
     }
@@ -817,7 +880,7 @@ class Nobar(ctx: Context) {
                 val j = JSONObject(ms.second)
                 val now = System.currentTimeMillis()
                 val keys = j.keys().asSequence().toList()
-                keys.filter { k -> now - (j.optJSONObject(k)?.optLong("seen") ?: 0L) > 90_000 && k != fb.uid }
+                keys.filter { k -> now - (j.optJSONObject(k)?.optLong("seen") ?: 0L) > 600_000 && k != fb.uid } // 10 mnt: aman walau jam HP salah
                     .forEach { k -> runCatching { fb.req("DELETE", "rooms/$code/members/$k") } }
                 val alive = keys.count { k -> now - (j.optJSONObject(k)?.optLong("seen") ?: 0L) <= 90_000 && k != fb.uid }
                 if (alive >= MAX_MEMBERS) { error = "Ruangan penuh (maks $MAX_MEMBERS orang)"; return }
