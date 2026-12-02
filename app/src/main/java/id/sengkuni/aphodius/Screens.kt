@@ -268,7 +268,6 @@ fun SectionTitle(text: String) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 /** Baris Top 10: angka besar di kiri tiap poster. */
 @Composable
 fun Top10Row(films: List<Film>, onOpen: (Film) -> Unit) {
@@ -283,6 +282,7 @@ fun Top10Row(films: List<Film>, onOpen: (Film) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PosterRow(films: List<Film>, s: AppState, onOpen: (Film) -> Unit, showProgress: Boolean = false) {
     var menuFor by remember { mutableStateOf<String?>(null) }
