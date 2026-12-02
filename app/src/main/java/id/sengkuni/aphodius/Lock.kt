@@ -97,7 +97,7 @@ fun LockScreen(s: AppState, onUnlock: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     val bio = s.biometric && biometricAvailable(ctx)
     LaunchedEffect(Unit) { if (bio) promptBiometric(ctx, onUnlock) }
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0B4F7A), C.Navy))).statusBarsPadding().navigationBarsPadding(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(C.SurfaceHigh, C.Navy))).statusBarsPadding().navigationBarsPadding(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
             Avatar(s.nickname, 64)
             Spacer(Modifier.height(12.dp))

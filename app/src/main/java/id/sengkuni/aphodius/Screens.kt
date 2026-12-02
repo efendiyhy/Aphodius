@@ -269,6 +269,20 @@ fun SectionTitle(text: String) {
 }
 
 @OptIn(ExperimentalFoundationApi::class)
+/** Baris Top 10: angka besar di kiri tiap poster. */
+@Composable
+fun Top10Row(films: List<Film>, onOpen: (Film) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        items(films.size) { i ->
+            val f = films[i]
+            Row(Modifier.clickable { onOpen(f) }, verticalAlignment = Alignment.Bottom) {
+                Text("${i + 1}", fontSize = 96.sp, lineHeight = 80.sp, fontWeight = FontWeight.Black, color = C.Muted.copy(alpha = .55f), modifier = Modifier.offset(x = 10.dp))
+                Poster(f, Modifier.width(104.dp).aspectRatio(2f / 3f))
+            }
+        }
+    }
+}
+
 @Composable
 fun PosterRow(films: List<Film>, s: AppState, onOpen: (Film) -> Unit, showProgress: Boolean = false) {
     var menuFor by remember { mutableStateOf<String?>(null) }
@@ -426,6 +440,15 @@ fun HomeScreen(s: AppState, onOpen: (Film) -> Unit, onPlay: (Film) -> Unit, onSe
                 item { SectionTitle("Lanjutkan Menonton") }
                 item { PosterRow(cont, s, onPlay, showProgress = true) }
             }
+            val top = s.top10(s.films)
+            if (top.size >= 3) {
+                item { SectionTitle("Top 10 di Aphodius") }
+                item { Top10Row(top, onOpen) }
+            }
+            s.becauseWatched(s.films)?.let { (from, more) ->
+                item { SectionTitle("Karena kamu menonton ${from.name}") }
+                item { PosterRow(more, s, onOpen) }
+            }
             val rec = s.films.filter { it.recommended }
             if (rec.isNotEmpty()) {
                 item { SectionTitle("Rekomendasi untukmu") }
@@ -545,6 +568,16 @@ fun NewScreen(s: AppState, onOpen: (Film) -> Unit, onPlay: (Film) -> Unit) {
 /* ---------------- EXTRAORDINARY ---------------- */
 @Composable
 fun ExtraScreen(s: AppState, onOpen: (Film) -> Unit) {
+    if (!s.extraOpen) {
+        var err by remember { mutableStateOf("") }
+        var tick by remember { mutableIntStateOf(0) }
+        Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.Center) {
+            PinPad("Masukkan PIN", "PIN diperlukan setiap membuka Extraordinary", err, tick) { pin ->
+                if (s.checkPin(pin)) s.extraOpen = true else { err = "PIN salah"; tick++ }
+            }
+        }
+        return
+    }
     val land = LocalConfiguration.current.screenWidthDp > 600
     val cols = gridCols()
     val list = s.extraFilms
@@ -919,6 +952,11 @@ fun ProfileScreen(s: AppState, onBack: () -> Unit, onHistory: () -> Unit = {}) {
         SettingRow("Extraordinary", if (s.extra) "Aktif — menu Extraordinary menggantikan Daftarku" else "Mati — butuh password dan Kunci aplikasi aktif", s.extra) {
             info = ""
             if (s.extra) s.enableExtra(false) else { pwFor = "extra"; pw = ""; pwErr = ""; askPw = true }
+        }
+
+        SettingHeader("Tema")
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            THEMES.forEach { (k, p) -> Chip(p.name, s.theme == k) { s.setThemePref(k) } }
         }
 
         SettingHeader("Suara")

@@ -101,7 +101,7 @@ fun App(s: AppState) {
             if (e == Lifecycle.Event.ON_START && s.lockEnabled && stopAt > 0L) {
                 // Jeda tenggang: tidak terkunci bila kembali dalam 45 detik (mis. setelah Bagikan / Buka di X)
                 val now = System.currentTimeMillis()
-                if (now - stopAt > 45_000L && now > s.graceUntil) locked = true
+                if (now - stopAt > 45_000L && now > s.graceUntil) { locked = true; s.extraOpen = false }
                 stopAt = 0L
             }
             if (e == Lifecycle.Event.ON_RESUME && System.currentTimeMillis() - s.lastRefresh > 5_000) {
@@ -129,7 +129,7 @@ fun App(s: AppState) {
     // Link undangan: buka menu Nobar, lalu otomatis gabung (NobarScreen yang menjalankan)
     LaunchedEffect(s.pendingJoin) { if (s.pendingJoin != null) stack = listOf(Route.Nobar()) }
     val top = stack.lastOrNull()
-    BackHandler(enabled = top == null && tab != Tab.Home) { tab = Tab.Home }
+    BackHandler(enabled = top == null && tab != Tab.Home) { s.extraOpen = false; tab = Tab.Home }
     BackHandler(enabled = top is Route.Detail || top is Route.Search) { stack = stack.dropLast(1) }
 
     fun open(f: Film) { stack = stack + Route.Detail(f.id) }
@@ -175,7 +175,7 @@ fun App(s: AppState) {
                 }
                 val shown = if (s.extra) Tab.Extra else Tab.MyList
                 val cur = if (tab == Tab.MyList || tab == Tab.Extra) shown else tab
-                BottomNav(cur, s.extra) { tab = it }
+                BottomNav(cur, s.extra) { if (it != Tab.Extra) s.extraOpen = false; tab = it }
             }
         }
     }

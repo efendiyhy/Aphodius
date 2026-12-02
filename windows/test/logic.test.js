@@ -97,4 +97,17 @@ const SAMPLE = JSON.stringify({ genres: ['Aksi', 'Drama', '21+', 'Extraordinary'
     assert.strictEqual(run('Update.cmp("1.9","1.9.1")'), -1);
   });
   console.log(n + ' uji lulus'); 
+  await t('top10 & karena kamu menonton', () => {
+    run(`App.pinHash=""; App.adults=false; App.extra=false; App.apply(${JSON.stringify(SAMPLE)}); App.progress={ b: { pos: 50, dur: 100, ts: 9 } };`);
+    assert.strictEqual(run('App.top10(App.films)[0].id'), 'a');
+    assert.strictEqual(run('JSON.stringify(App.becauseWatched(App.films).list.map(f=>f.id))'), '["a","s"]');
+    run('App.progress={ s: { pos: 1, dur: 100, ts: 9 } }');
+    assert.strictEqual(run('App.becauseWatched([App.films.find(f=>f.id==="s")])'), null, 'tanpa judul sejenis -> tidak tampil');
+    run('App.progress={ a: { pos: 50, dur: 100, ts: 9 } }');
+    assert.strictEqual(run('JSON.stringify((App.becauseWatched(App.films.concat([{id:"z",genres:["Aksi"],name:"Z"}]))||{}).list.map(f=>f.id))'), '["b","z"]');
+  });
+  await t('extraOpen tertutup saat Extraordinary dimatikan', () => {
+    run('App.pinHash="x"; App.extraOpen=true; App.enableExtra(false);');
+    assert.strictEqual(run('App.extraOpen'), false);
+  });
 })();

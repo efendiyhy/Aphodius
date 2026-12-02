@@ -260,6 +260,10 @@ function homeScreen(state) {
   var cont = films.filter(function (f) { var fr = App.frac(App.lastProg(f)); return !App.hiddenCont.has(f.id) && fr >= 0.02 && fr <= 0.95; })
     .sort(function (a, b) { return (App.lastProg(b).ts) - (App.lastProg(a).ts); });
   if (cont.length) page.append(rowHead('Lanjutkan Menonton'), posterRow(cont, { progress: true, onclick: function (f) { UI.play(f); }, onhide: function (f) { App.hideFromContinue(f); }, sub: 'Lanjutkan' }));
+  var top = App.top10(films);
+  if (top.length >= 3) page.append(rowHead('Top 10 di Aphodius'), h('div', { class: 'row top10' }, top.map(function (f, n) { return h('div', { class: 'tcard' }, h('b', { class: 'rank' }, String(n + 1)), card(f)); })));
+  var bw = App.becauseWatched(films);
+  if (bw) page.append(rowHead('Karena kamu menonton ' + bw.from.name, bw.list), posterRow(bw.list));
   var mv = films.filter(function (f) { return !isSeries(f); }), sr = films.filter(isSeries);
   var popMv = pop.filter(function (f) { return !isSeries(f); }), popSr = pop.filter(isSeries);
   if (popMv.length) page.append(rowHead('Populer \u00b7 Movie', popMv), posterRow(popMv));
@@ -348,6 +352,12 @@ function myListScreen(state) {
   return page;
 }
 function extraScreen() {
+  if (!App.extraOpen) {
+    var pad = pinPad({ title: 'Masukkan PIN', subtitle: 'PIN diperlukan setiap membuka Extraordinary',
+      onComplete: async function (pin, c) { if (await App.checkPin(pin)) { App.extraOpen = true; render(); } else c.error('PIN salah'); } });
+    State.keyTarget = pad;
+    return h('div', { class: 'page' }, h('div', { style: { display: 'flex', justifyContent: 'center', marginTop: '40px' } }, pad));
+  }
   var list = App.extraFilms;
   var page = h('div', { class: 'page' }, h('h1', {}, 'Extraordinary', list.length ? h('span', { class: 'badge' }, list.length + ' judul') : null));
   page.append(list.length ? grid(list) : h('div', { class: 'empty' }, 'Belum ada film bergenre Extraordinary.'));
@@ -447,6 +457,11 @@ function profileScreen(state) {
   lockPanel.append(pinArea);
   page.append(lockPanel);
 
+  /* tema */
+  page.append(h('div', { class: 'panel' }, h('h4', {}, 'Tema'), h('div', { class: 'chips' }, Object.keys(THEMES).map(function (k) {
+    return chip(THEMES[k].name, App.theme === k, function () { App.set('theme', k); applyTheme(); rer(); });
+  }))));
+
   /* Adults & Extraordinary */
   var ae = h('div', { class: 'panel' }, h('h4', {}, 'Konten khusus'), h('p', {}, 'Memerlukan kunci aplikasi (PIN) aktif.'));
   ae.append(h('div', { class: 'line' }, h('div', { class: 'grow' }, 'Adults (21+)', h('small', {}, 'Tampilkan film bergenre 21+')),
@@ -539,7 +554,8 @@ function historyScreen(state) {
   page.append(btn('HAPUS SEMUA', 'trash', false, function () { confirmBox('Hapus semua riwayat?', 'Posisi terakhir semua tontonan akan hilang.', 'HAPUS', function () { App.clearHistory(); state.rerender(); }, true); }, 'danger'));
   var box = h('div', { class: 'panel', style: { marginTop: '14px', maxWidth: '900px' } });
   keys.forEach(function (k) {
-    var base = k.split('#')[0]; var f = App.allFilms.find(function (x) { return x.id === base; });
+    var base = k.split('#')[0]; var f = App.find(base);
+    if (!f && App.allFilms.some(function (x) { return x.id === base; })) return; // judul tersembunyi: jangan bocorkan namanya
     var name = f ? f.name : base; var ep = k.indexOf('#') > 0 ? ' • Ep ' + k.split('#')[1] : '';
     var p = App.progress[k];
     box.append(h('div', { class: 'hist' }, h('div', { class: 'grow' }, h('b', {}, name + ep), h('small', {}, new Date(p.ts).toLocaleString('id-ID') + ' • ' + fmtTime(p.pos) + ' / ' + fmtTime(p.dur) + ' (' + Math.round(App.frac(p) * 100) + '%)')),

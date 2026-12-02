@@ -130,9 +130,21 @@ app.whenReady().then(async () => {
     await ev(`App.setPin('2468').then(()=>{ App.enableExtra(true); State.stack=[]; State.tab='home'; render(); })`); await wait(400);
     const label = await ev(`document.querySelectorAll('.rnav')[4].textContent`); if (!/Extraordinary/.test(label)) throw new Error('menu tidak berganti: ' + label);
     await ev(`document.querySelectorAll('.rnav')[4].click()`); await wait(300);
+    if (await ev(`document.body.innerText.includes('Istimewa')`)) throw new Error('Extraordinary terbuka tanpa PIN');
+    await ev(`['1','1','1','1'].forEach(d=>State.keyTarget._key({key:d}))`); await wait(300);
+    if (await ev(`App.extraOpen`)) throw new Error('PIN salah membuka Extraordinary');
+    await ev(`['2','4','6','8'].forEach(d=>State.keyTarget._key({key:d}))`); await wait(400);
     if (!(await ev(`document.body.innerText.includes('Istimewa')`))) throw new Error('film Extraordinary tidak tampil'); await shot('07-extra');
     await ev(`UI.openFilm(App.find('x1'))`); await wait(300);
     if (await ev(`[...document.querySelectorAll('.acts .btn')].some(b=>/DAFTARKU/.test(b.textContent))`)) throw new Error('tombol Daftarku muncul pada Extraordinary');
+  });
+  await step('pindah tab menutup Extraordinary; tema & Top 10 tampil', async () => {
+    await ev(`State.stack=[]; document.querySelectorAll('.rnav')[0].click()`); await wait(200);
+    if (await ev(`App.extraOpen`)) throw new Error('Extraordinary tetap terbuka setelah pindah tab');
+    await ev(`App.set('theme','bioskop'); applyTheme(); render()`); await wait(300);
+    if ((await ev(`getComputedStyle(document.documentElement).getPropertyValue('--aqua').trim()`)) !== '#E50914') throw new Error('tema tidak berlaku');
+    if (!(await ev(`document.body.innerText.includes('Top 10')`))) throw new Error('baris Top 10 tidak tampil');
+    await ev(`document.querySelector('.top10').scrollIntoView()`); await wait(200); await shot('07b-tema-bioskop'); await ev(`App.set('theme','samudra'); applyTheme()`);
   });
   await step('layar kunci menerima PIN', async () => {
     await ev(`showLock()`); await wait(200); await shot('08-lock');

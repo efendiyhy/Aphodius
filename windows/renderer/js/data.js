@@ -57,7 +57,7 @@ var App = {
   floatChat: Store.get('floatChat', true), duck: Store.get('duck', true), thumbPoster: Store.get('thumbPoster', true), surround: Store.get('surround', false),
   autoNext: Store.get('autoNext', true), subSize: Store.get('subSize', 24), outDev: Store.get('outDev', ''), intro: Store.get('intro', {}),
   downloads: Store.get('downloads', {}), queue: Store.get('queue', []), trayClose: Store.get('trayClose', false), tvMode: Store.get('tvMode', false), saver: Store.get('saver', false),
-  eq: Store.get('eq', EQ_FLAT), hintSeen: Store.get('hintSeen', false), sort: Store.get('sort', 'new'),
+  eq: Store.get('eq', EQ_FLAT), theme: Store.get('theme', 'samudra'), extraOpen: false, hintSeen: Store.get('hintSeen', false), sort: Store.get('sort', 'new'),
   etag: null, listeners: new Set(),
 
   init: function () {
@@ -195,6 +195,21 @@ var App = {
     return all.slice(idx + 1).find(function (x) { return !isSeries(x); }) || pool[0];
   },
 
+  /** Top 10: populer dulu, lalu rekomendasi, rating, dan seberapa baru (tanpa data penonton dari server). */
+  top10: function (films) {
+    var now = Date.now(), sc = function (f) { return (f.popular ? 3 : 0) + (f.recommended ? 1.5 : 0) + (f.rating || 0) / 5 + Math.max(0, 1 - (now - (f.added || 0)) / (45 * 86400000)); };
+    return films.slice().sort(function (a, b) { return sc(b) - sc(a); }).slice(0, 10);
+  },
+  /** Baris "Karena kamu menonton X": judul terakhir yang ditonton, lalu judul lain dengan genre sama yang belum ditonton. */
+  becauseWatched: function (films) {
+    var skip = ['21+', 'extraordinary', 'hd'], last = null;
+    films.forEach(function (f) { var p = App.lastProg(f); if (p && (!last || p.ts > last.ts)) last = { f: f, ts: p.ts }; });
+    if (!last) return null;
+    var g = last.f.genres.map(function (x) { return x.trim().toLowerCase(); }).filter(function (x) { return skip.indexOf(x) < 0; });
+    var list = films.filter(function (f) { return f.id !== last.f.id && !App.lastProg(f) && f.genres.some(function (x) { return g.indexOf(x.trim().toLowerCase()) >= 0; }); });
+    return list.length >= 2 ? { from: last.f, list: list } : null;
+  },
+
   /* PIN / kunci aplikasi */
   hashPin: function (salt, pin) { return sha256(salt + ':' + pin); },
   async setPin(pin) {
@@ -207,11 +222,25 @@ var App = {
     this.pinHash = ''; this.pinSalt = ''; Store.del('pinHash'); Store.del('pinSalt');
     this.enableAdults(false); this.enableExtra(false); this.emit();
   },
-  enableExtra: function (on) { this.extra = !!on && this.lockEnabled; Store.set('extra', this.extra); this.emit(); },
+  enableExtra: function (on) { this.extraOpen = false; this.extra = !!on && this.lockEnabled; Store.set('extra', this.extra); this.emit(); },
   enableAdults: function (on) { this.adults = !!on && this.lockEnabled; Store.set('adults', this.adults); this.emit(); },
   async checkExtraPassword(pw) { return (await sha256(String(pw).trim())) === EXTRA_HASH; },
   async checkAdultsPassword(pw) { return (await sha256(String(pw).trim())) === ADULTS_HASH; },
 };
+
+/* Tema: menimpa variabel warna CSS. "bioskop" = merah-hitam yang akrab bagi pengguna layanan streaming besar. */
+var THEMES = {
+  samudra: { name: 'Samudra', v: {} },
+  bioskop: { name: 'Bioskop (merah)', v: { bg: 'linear-gradient(180deg, #1a0405 0%, #000 45%)', ocean: '#B20710', aqua: '#E50914', navy: '#000000', surface: '#141414', high: '#232323', outline: '#333333', muted: '#B3B3B3', subtle: '#8C8C8C', onaqua: '#FFFFFF', gold: '#F5C518' } },
+  malam: { name: 'Malam (ungu)', v: { bg: 'linear-gradient(180deg, #2a1452 0%, #0B0716 60%)', ocean: '#6D28D9', aqua: '#A78BFA', navy: '#0B0716', surface: '#160F26', high: '#221838', outline: '#33264F', muted: '#C4B5E0', subtle: '#9D8DBD', onaqua: '#12062B' } },
+  emas: { name: 'Emas', v: { bg: 'linear-gradient(180deg, #3a2a0c 0%, #0E0B06 60%)', ocean: '#B7791F', aqua: '#F2B84B', navy: '#0E0B06', surface: '#1A150C', high: '#272013', outline: '#3A301C', muted: '#D9C9A8', subtle: '#B3A27F', onaqua: '#1A1205' } },
+  hutan: { name: 'Hutan (hijau)', v: { bg: 'linear-gradient(180deg, #0d3a2a 0%, #04110C 60%)', ocean: '#0F7A55', aqua: '#2FD08A', navy: '#04110C', surface: '#0B1D16', high: '#132B21', outline: '#1F3E31', muted: '#A8CFBF', subtle: '#86B3A0', onaqua: '#03140D' } },
+};
+function applyTheme() {
+  if (typeof document === 'undefined') return;
+  var t = THEMES[App.theme] || THEMES.samudra, root = document.documentElement.style;
+  ['bg', 'ocean', 'aqua', 'navy', 'surface', 'high', 'outline', 'muted', 'subtle', 'onaqua', 'gold'].forEach(function (k) { if (t.v[k]) root.setProperty('--' + k, t.v[k]); else root.removeProperty('--' + k); });
+}
 
 /* Cek pembaruan lewat rilis GitHub */
 var Update = {

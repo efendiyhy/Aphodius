@@ -197,6 +197,9 @@ class Store(ctx: Context) {
     var extra: Boolean
         get() = sp.getBoolean("extra", false)
         set(v) { sp.edit().putBoolean("extra", v).apply() }
+    var theme: String
+        get() = sp.getString("theme", "samudra") ?: "samudra"
+        set(v) { sp.edit().putString("theme", v).apply() }
     var biometric: Boolean
         get() = sp.getBoolean("biometric", false)
         set(v) { sp.edit().putBoolean("biometric", v).apply() }
@@ -243,6 +246,10 @@ class AppState(ctx: Context) {
     /** Daftar yang tampil: film 21+ disembunyikan bila Adults mati. */
     private val visible: List<Film> get() = if (adults) allFilms else allFilms.filter { !it.isAdult }
     var extra by mutableStateOf(store.extra && store.pinHash.isNotEmpty())
+    /** Extraordinary sudah dibuka dengan PIN di sesi ini; ditutup lagi saat pindah tab atau aplikasi terkunci. */
+    var extraOpen by mutableStateOf(false)
+    var theme by mutableStateOf(store.theme.also { C.pal = THEMES[it] ?: THEMES.getValue("samudra") })
+    fun setThemePref(k: String) { theme = k; store.theme = k; C.pal = THEMES[k] ?: THEMES.getValue("samudra") }
     /** Film biasa: film Extraordinary tidak pernah bercampur di sini. */
     val films: List<Film> get() = visible.filter { !it.isExtra }
     /** Film Extraordinary: hanya ada bila fitur aktif. */
@@ -370,6 +377,21 @@ class AppState(ctx: Context) {
     fun updateMobileQuality(v: Int) { mobileQuality = v; store.mobileQuality = v }
     fun markHintSeen() { hintSeen = true; store.hintSeen = true }
 
+    /** Top 10: populer dulu, lalu rekomendasi, rating, dan seberapa baru (tanpa data penonton dari server). */
+    fun top10(list: List<Film>): List<Film> {
+        val now = System.currentTimeMillis()
+        fun sc(f: Film) = (if (f.popular) 3.0 else 0.0) + (if (f.recommended) 1.5 else 0.0) + f.rating / 5 + maxOf(0.0, 1 - (now - f.added) / (45 * 86_400_000.0))
+        return list.sortedByDescending { sc(it) }.take(10)
+    }
+
+    /** "Karena kamu menonton X": judul terakhir yang ditonton + judul lain bergenre sama yang belum ditonton. */
+    fun becauseWatched(list: List<Film>): Pair<Film, List<Film>>? {
+        val last = list.mapNotNull { f -> lastProg(f)?.let { f to it.ts } }.maxByOrNull { it.second }?.first ?: return null
+        val g = last.genres.map { it.trim().lowercase() }.toSet() - setOf("21+", "extraordinary", "hd")
+        val more = list.filter { it.id != last.id && lastProg(it) == null && it.genres.any { x -> x.trim().lowercase() in g } }
+        return if (more.size >= 2) last to more else null
+    }
+
     /** Film berikutnya: genre yang sama (utamakan yang belum ditonton), lalu Daftarku, lalu urutan daftar. */
     fun nextFor(f: Film): Film? {
         val pool = (if (f.isExtra) extraFilms else films).filter { !it.isSeries && it.id != f.id }
@@ -402,7 +424,7 @@ class AppState(ctx: Context) {
     }
     fun checkPin(pin: String): Boolean = store.pinHash.isNotEmpty() && hashPin(store.pinSalt, pin) == store.pinHash
     fun clearPin() { store.pinHash = ""; store.pinSalt = ""; lockEnabled = false; setBiometricPref(false); enableAdults(false); enableExtra(false) }
-    fun enableExtra(on: Boolean) { val v = on && lockEnabled; extra = v; store.extra = v }
+    fun enableExtra(on: Boolean) { extraOpen = false; val v = on && lockEnabled; extra = v; store.extra = v }
     fun checkExtraPassword(pw: String): Boolean =
         java.security.MessageDigest.getInstance("SHA-256").digest(pw.trim().toByteArray()).joinToString("") { "%02x".format(it) } == EXTRA_HASH
     fun enableAdults(on: Boolean) { val v = on && lockEnabled; adults = v; store.adults = v }

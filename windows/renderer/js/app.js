@@ -45,7 +45,7 @@ function startPlayback(f, o, room) {
 
 function sideNav() {
   var cur = State.stack.length ? ({ detail: State.tab, search: State.tab, history: 'profile' }[route().t] || route().t) : State.tab;
-  var goTab = function (key) { State.stack = []; State.film = null; State.tab = key; render(); };
+  var goTab = function (key) { if (key !== 'extra') App.extraOpen = false; State.stack = []; State.film = null; State.tab = key; render(); };
   // rail ikon melayang; label muncul saat disorot
   var rail = h('nav', { class: 'rail' });
   TABS.forEach(function (t) {
@@ -112,7 +112,7 @@ Nobar.on(function () { if (route().t === 'nobar' && !Player.cur) render(); });
 var lockEl = null;
 function showLock() {
   if (lockEl || !App.lockEnabled) return;
-  State.locked = true;
+  State.locked = true; App.extraOpen = false;
   var pad = pinPad({
     title: 'Masukkan PIN', subtitle: 'Aphodius dikunci',
     onComplete: async function (pin, c) { if (await App.checkPin(pin)) { lockEl.remove(); lockEl = null; State.locked = false; render(); } else c.error('PIN salah'); },
@@ -196,7 +196,7 @@ window.notifyChat = notifyChat;
 async function boot() {
   $app = document.getElementById('app');
   try { var m = await aph.meta(); State.version = m.version; } catch (e) { State.version = '1.10.0'; }
-  App.init(); Dl.init(); applyMode();
+  App.init(); applyTheme(); Dl.init(); applyMode();
   if (window.aph) { aph.setCfg({ trayClose: App.trayClose }); aph.inviteReady(joinInvite); }
   window.addEventListener('error', function (e) { aph.log('ERR ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); });
   window.addEventListener('unhandledrejection', function (e) { aph.log('REJ ' + (e.reason && e.reason.stack || e.reason)); });
