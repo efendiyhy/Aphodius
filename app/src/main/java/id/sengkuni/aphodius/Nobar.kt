@@ -168,15 +168,28 @@ class Fb(ctx: Context) {
     }
 }
 
+/** Yang dibutuhkan VoiceEngine dari pemakainya: ruangan nobar atau panggilan video 1-lawan-1. */
+interface RtcHost {
+    val me: String
+    val micOn: Boolean
+    var camOn: Boolean
+    var localVideo: VideoTrack?
+    val videos: MutableMap<String, VideoTrack>
+    val peerState: MutableMap<String, String>
+    var voiceError: String
+    fun sendSig(to: String, type: String, data: String)
+    fun voiceFailed(msg: String)
+}
+
 /** Satu ruangan nobar yang sedang diikuti. */
-class NobarRoom(private val fb: Fb, val code: String, private val nick: () -> String, private val ctx: Context, private val onEnd: (NobarRoom) -> Unit) {
+class NobarRoom(private val fb: Fb, val code: String, private val nick: () -> String, private val ctx: Context, private val onEnd: (NobarRoom) -> Unit) : RtcHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var streamJob: Job? = null
     private var beatJob: Job? = null
     private var root: JSONObject? = null
     private var offset = 0L
     private val handledSig = HashSet<String>()
-    val me: String get() = fb.uid
+    override val me: String get() = fb.uid
 
     var info by mutableStateOf<NbInfo?>(null)
     var pb by mutableStateOf(NbPb(false, 0, 0, 0, ""))
@@ -189,12 +202,12 @@ class NobarRoom(private val fb: Fb, val code: String, private val nick: () -> St
     /** "connecting", "online", "offline", "closed" */
     var status by mutableStateOf("connecting")
     var voiceOn by mutableStateOf(false)
-    var camOn by mutableStateOf(false)
+    override var camOn by mutableStateOf(false)
     /** Video peserta lain (kunci = uid) dan pratinjau kamera sendiri. */
-    val videos = mutableStateMapOf<String, VideoTrack>()
-    var localVideo by mutableStateOf<VideoTrack?>(null)
-    var micOn by mutableStateOf(false)
-    val peerState = mutableStateMapOf<String, String>()
+    override val videos = mutableStateMapOf<String, VideoTrack>()
+    override var localVideo by mutableStateOf<VideoTrack?>(null)
+    override var micOn by mutableStateOf(false)
+    override val peerState = mutableStateMapOf<String, String>()
     private var voice: VoiceEngine? = null
     private var joined = false
 
@@ -483,7 +496,7 @@ class NobarRoom(private val fb: Fb, val code: String, private val nick: () -> St
         publish(true, pos)
     }
 
-    internal fun sendSig(to: String, type: String, data: String) {
+    override fun sendSig(to: String, type: String, data: String) {
         val id = "${System.currentTimeMillis()}_${(Math.random() * 1000).toInt()}"
         val body = JSONObject().put("from", me).put("type", type).put("data", data).toString()
         scope.launch { runCatching { fb.req("PUT", "rooms/$code/sig/$to/$id", body) } }
@@ -523,8 +536,8 @@ class NobarRoom(private val fb: Fb, val code: String, private val nick: () -> St
         scope.launch { heartbeat() }
     }
 
-    var voiceError by mutableStateOf("")
-    internal fun voiceFailed(msg: String) {
+    override var voiceError by mutableStateOf("")
+    override fun voiceFailed(msg: String) {
         voiceError = "Suara gagal: $msg"
         voice = null; voiceOn = false; micOn = false; resetVideo()
     }
@@ -540,7 +553,7 @@ class NobarRoom(private val fb: Fb, val code: String, private val nick: () -> St
 }
 
 /** Mesh WebRTC audio untuk maks 4 orang. Semua operasi WebRTC berjalan di satu thread. */
-class VoiceEngine(private val ctx: Context, private val room: NobarRoom) {
+class VoiceEngine(private val ctx: Context, private val room: RtcHost) {
     private val rtc = Executors.newSingleThreadExecutor()
     private var factory: PeerConnectionFactory? = null
     private var source: AudioSource? = null
@@ -621,6 +634,9 @@ class VoiceEngine(private val ctx: Context, private val room: NobarRoom) {
     }
 
     fun setMic(on: Boolean) { post { track?.setEnabled(on) } }
+
+    /** Panggilan 1-lawan-1: kita yang menawarkan sambungan ke lawan bicara. */
+    fun offerTo(uid: String) { post { connect(uid) } }
 
     /** Nyalakan/matikan kamera lalu sambung ulang semua peserta. shortcut: renegosiasi = sambungan baru (ada jeda singkat), upgrade ke renegotiation bila mengganggu. */
     fun setCam(on: Boolean) {

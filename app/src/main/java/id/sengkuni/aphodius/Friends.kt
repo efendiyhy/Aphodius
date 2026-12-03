@@ -27,6 +27,7 @@ import org.json.JSONObject
 
 data class Friend(val uid: String, val id: String, val name: String)
 data class Dm(val id: String, val uid: String, val text: String)
+data class FriendReq(val uid: String, val name: String, val id: String)
 
 /**
  * Teman: ID unik 8 karakter, daftar teman (disimpan di HP), chat pribadi lewat Firebase. Skema sama dengan Windows:
@@ -78,8 +79,8 @@ class Friends(ctx: Context, private val fb: Fb, private val nick: () -> String) 
 
     suspend fun publishName() { runCatching { fb.req("PUT", "users/${fb.uid}", JSONObject().put("name", nick().ifBlank { "Tamu" }.take(30)).put("id", myId).toString()) } }
 
-    /** Tambah teman dari ID. Mengembalikan nama teman. */
-    suspend fun add(raw: String): String {
+    /** Kirim permintaan pertemanan dari ID. Bila dia sudah lebih dulu meminta kita, langsung diterima. Hasil: nama dan apakah sudah berteman. */
+    suspend fun add(raw: String): Pair<String, Boolean> {
         val id = norm(raw)
         require(id.length == 8) { "ID teman terdiri dari 8 karakter" }
         require(id != myId) { "Itu ID kamu sendiri" }
@@ -89,8 +90,64 @@ class Friends(ctx: Context, private val fb: Fb, private val nick: () -> String) 
         require(list.none { it.uid == uid }) { "Sudah ada di daftar teman" }
         val u = fb.req("GET", "users/$uid")
         val name = if (u.first == 200 && u.second != "null") JSONObject(u.second).optString("name", "Teman") else "Teman"
-        list = list + Friend(uid, id, name); save()
-        return name
+        val back = fb.req("GET", "req/${fb.uid}/$uid")
+        if (back.first == 200 && back.second != "null") { accept(FriendReq(uid, name, id)); return name to true }
+        val w = fb.req("PUT", "req/$uid/${fb.uid}", JSONObject().put("n", nick().ifBlank { "Tamu" }.take(30)).put("i", myId).put("t", SV).toString())
+        check(w.first == 200) { "Gagal mengirim permintaan (kode ${w.first})" }
+        return name to false
+    }
+
+    /** Permintaan masuk yang belum dijawab. */
+    suspend fun requests(): List<FriendReq> {
+        val r = fb.req("GET", "req/${fb.uid}")
+        if (r.first != 200 || r.second == "null") return emptyList()
+        val j = JSONObject(r.second)
+        return j.keys().asSequence().map { k -> j.getJSONObject(k).let { FriendReq(k, it.optString("n", "Teman"), it.optString("i")) } }.toList()
+    }
+
+    suspend fun accept(q: FriendReq) {
+        if (list.none { it.uid == q.uid }) { list = list + Friend(q.uid, q.id, q.name); save() }
+        fb.req("PUT", "acc/${q.uid}/${fb.uid}", JSONObject().put("n", nick().ifBlank { "Tamu" }.take(30)).put("i", myId).put("t", SV).toString())
+        runCatching { fb.req("DELETE", "req/${fb.uid}/${q.uid}") }
+    }
+
+    suspend fun decline(q: FriendReq) { runCatching { fb.req("DELETE", "req/${fb.uid}/${q.uid}") } }
+
+    /** Permintaan kita yang sudah diterima: masuk ke daftar teman. Mengembalikan nama-nama baru. */
+    suspend fun accepted(): List<String> {
+        val r = fb.req("GET", "acc/${fb.uid}")
+        if (r.first != 200 || r.second == "null") return emptyList()
+        val j = JSONObject(r.second); val names = ArrayList<String>()
+        j.keys().asSequence().toList().forEach { k ->
+            val o = j.getJSONObject(k)
+            if (list.none { it.uid == k }) { list = list + Friend(k, o.optString("i"), o.optString("n", "Teman")); names.add(o.optString("n", "Teman")) }
+            runCatching { fb.req("DELETE", "acc/${fb.uid}/$k") }
+        }
+        if (names.isNotEmpty()) save()
+        return names
+    }
+
+    // ---------- inbox: permintaan + pesan baru + notifikasi ----------
+    var reqs by mutableStateOf<List<FriendReq>>(emptyList())
+        private set
+    var unreadMap by mutableStateOf<Map<String, Long>>(emptyMap())
+        private set
+    val badge: Int get() = reqs.size + unreadMap.size
+    private val told = HashSet<String>()
+
+    /** Cek permintaan, teman yang menerima, dan pesan baru. notify(judul, isi) dipanggil sekali per kejadian baru. */
+    suspend fun check(inDm: String?, notify: (String, String) -> Unit) {
+        if (myId.isEmpty()) return
+        runCatching {
+            accepted().forEach { notify("🎉 $it menerima permintaanmu", "Sekarang kalian berteman") }
+            reqs = requests()
+            reqs.forEach { if (told.add("r${it.uid}")) notify("👋 Permintaan teman", "${it.name} ingin berteman") }
+            unreadMap = unread()
+            unreadMap.forEach { (k, t) ->
+                if (k == inDm || !told.add("m$k:$t")) return@forEach
+                list.firstOrNull { it.uid == k }?.let { notify("💬 ${it.name}", "Pesan baru") }
+            }
+        }
     }
 
     fun remove(uid: String) { list = list.filter { it.uid != uid }; read.remove(uid); save() }
@@ -122,13 +179,14 @@ class Friends(ctx: Context, private val fb: Fb, private val nick: () -> String) 
     }
 
     // + 1 menit toleransi selisih jam HP dengan server
-    fun markRead(uid: String) { read.put(uid, System.currentTimeMillis() + 60_000); save() }
+    fun markRead(uid: String) { read.put(uid, System.currentTimeMillis() + 60_000); save(); if (unreadMap.containsKey(uid)) unreadMap = unreadMap - uid }
 }
 
 /** Bagian "Teman" di Profil. */
 @Composable
 fun FriendsSection(s: AppState, onChat: (String) -> Unit) {
     val fr = s.friends
+    val call = rememberCallAction(s)
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var idErr by remember { mutableStateOf("") }
@@ -142,7 +200,7 @@ fun FriendsSection(s: AppState, onChat: (String) -> Unit) {
     val toast = { m: String -> android.widget.Toast.makeText(ctx, m, android.widget.Toast.LENGTH_LONG).show() }
     val add: () -> Unit = {
         val v = input
-        scope.launch { runCatching { fr.add(v) }.onSuccess { toast("$it ditambahkan"); input = "" }.onFailure { toast(it.message ?: "Gagal") } }
+        scope.launch { runCatching { fr.add(v) }.onSuccess { (n, ok) -> toast(if (ok) "$n ditambahkan" else "Permintaan dikirim ke $n. Menunggu dia menerima"); input = "" }.onFailure { toast(it.message ?: "Gagal") } }
     }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         when {
@@ -164,7 +222,7 @@ fun FriendsSection(s: AppState, onChat: (String) -> Unit) {
             Spacer(Modifier.width(8.dp))
             AButton("TAMBAH", null, true, onClick = add)
         }
-        if (fr.list.isEmpty()) Text("Belum ada teman. Bagikan ID kamu, atau masukkan ID teman.", color = C.Subtle, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        if (fr.list.isEmpty()) Text("Belum ada teman. Masukkan ID teman untuk mengirim permintaan, atau bagikan ID kamu.", color = C.Subtle, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
         fr.list.forEach { f ->
             Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(12.dp)).clickable { onChat(f.uid) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(f.name, 36)
@@ -172,8 +230,9 @@ fun FriendsSection(s: AppState, onChat: (String) -> Unit) {
                     Text(f.name, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     Text("ID ${f.id}", color = C.Subtle, fontSize = 12.sp)
                 }
-                if (unread.containsKey(f.uid)) Box(Modifier.size(10.dp).clip(CircleShape).background(C.Aqua))
-                Spacer(Modifier.width(8.dp))
+                if (fr.unreadMap.containsKey(f.uid) || unread.containsKey(f.uid)) Box(Modifier.size(10.dp).clip(CircleShape).background(C.Aqua))
+                IconBtn(Ic.Cam, "Panggilan video", { call(f) }, size = 32.dp)
+                Spacer(Modifier.width(4.dp))
                 Text("CHAT", color = C.Aqua, fontWeight = FontWeight.Black, fontSize = 13.sp)
                 IconBtn(Ic.Close, "Hapus teman", { confirm = f }, size = 32.dp)
             }
@@ -201,6 +260,8 @@ fun DmScreen(s: AppState, uid: String, onBack: () -> Unit) {
     var status by remember { mutableStateOf("ID ${f.id}") }
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    var emojiOpen by remember { mutableStateOf(false) }
+    val call = rememberCallAction(s)
     suspend fun reload() {
         runCatching { fr.messages(uid) }
             .onSuccess { if (it.lastOrNull()?.id != msgs.lastOrNull()?.id) msgs = it; if (it.isNotEmpty()) fr.markRead(uid); status = "ID ${f.id}" }
@@ -223,10 +284,11 @@ fun DmScreen(s: AppState, uid: String, onBack: () -> Unit) {
             IconBtn(Ic.Back, "Kembali", onBack)
             Spacer(Modifier.width(8.dp))
             Avatar(f.name, 36)
-            Column(Modifier.padding(start = 10.dp)) {
+            Column(Modifier.padding(start = 10.dp).weight(1f)) {
                 Text(f.name, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text(status, color = C.Subtle, fontSize = 12.sp)
             }
+            IconBtn(Ic.Cam, "Panggilan video", { call(f) })
         }
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp).clip(RoundedCornerShape(12.dp)).background(C.Surface).padding(horizontal = 10.dp),
@@ -242,10 +304,72 @@ fun DmScreen(s: AppState, uid: String, onBack: () -> Unit) {
             }
             if (msgs.isEmpty()) item { Text("Belum ada pesan. Sapa ${f.name}!", color = C.Subtle, fontSize = 14.sp) }
         }
+        if (emojiOpen) EmojiPanel { draft = (draft + it).take(500) }
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("😊", fontSize = 24.sp, modifier = Modifier.clip(CircleShape).clickable { emojiOpen = !emojiOpen }.padding(horizontal = 8.dp, vertical = 6.dp))
             TextInput(draft, { draft = it.take(500) }, "Tulis pesan…", Modifier.weight(1f), onDone = send)
             Spacer(Modifier.width(8.dp))
             IconBtn(Ic.Send, "Kirim", send, size = 44.dp, tint = C.Aqua)
+        }
+    }
+}
+
+private val EMOJIS = "😀 😁 😂 🤣 😊 😍 😘 😎 🤔 😢 😭 😡 👍 👎 👏 🙏 💪 🔥 ❤️ 💔 🎉 🎬 🍿 😴 🤩 🥳 😱 🙄 😅 🤗 😉 🥺 💯 ✨ 👀 🙌".split(" ")
+
+/** Pemilih emoji: kotak kecil berisi emoji populer. */
+@Composable
+fun EmojiPanel(onPick: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(C.Surface).padding(6.dp)) {
+        EMOJIS.chunked(9).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                row.forEach { e -> Text(e, fontSize = 22.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onPick(e) }.padding(horizontal = 4.dp, vertical = 5.dp)) }
+            }
+        }
+    }
+}
+
+/** Inbox: permintaan teman (terima/tolak) dan percakapan dengan penanda pesan baru. */
+@Composable
+fun InboxScreen(s: AppState, onBack: () -> Unit, onChat: (String) -> Unit) {
+    val fr = s.friends
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    val call = rememberCallAction(s)
+    LaunchedEffect(Unit) { fr.check(null) { _, _ -> } }
+    val toast = { m: String -> android.widget.Toast.makeText(ctx, m, android.widget.Toast.LENGTH_SHORT).show() }
+    LazyColumn(Modifier.fillMaxSize().background(C.Navy).statusBarsPadding().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBtn(Ic.Back, "Kembali", onBack)
+                Spacer(Modifier.width(8.dp))
+                Text("Inbox", fontSize = 22.sp, fontWeight = FontWeight.Black)
+            }
+        }
+        item { Text("Permintaan teman" + if (fr.reqs.isNotEmpty()) " (${fr.reqs.size})" else "", color = C.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp)) }
+        if (fr.reqs.isEmpty()) item { Text("Tidak ada permintaan baru.", color = C.Subtle, fontSize = 13.sp) }
+        items(fr.reqs, key = { "q" + it.uid }) { q ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Surface).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(q.name, 40)
+                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                    Text(q.name, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    if (q.id.isNotEmpty()) Text("ID ${q.id}", color = C.Subtle, fontSize = 12.sp)
+                }
+                Text("TOLAK", color = C.Muted, fontWeight = FontWeight.Black, fontSize = 13.sp, modifier = Modifier.clickable { scope.launch { fr.decline(q); fr.check(null) { _, _ -> } } }.padding(10.dp))
+                Text("TERIMA", color = C.Aqua, fontWeight = FontWeight.Black, fontSize = 13.sp, modifier = Modifier.clickable { scope.launch { runCatching { fr.accept(q) }.onSuccess { toast("${q.name} sekarang temanmu") }.onFailure { toast("Gagal, coba lagi") }; fr.check(null) { _, _ -> } } }.padding(10.dp))
+            }
+        }
+        item { Text("Pesan", color = C.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) }
+        if (fr.list.isEmpty()) item { Text("Belum ada teman. Tambahkan di Profil → Teman.", color = C.Subtle, fontSize = 13.sp) }
+        items(fr.list.sortedByDescending { fr.unreadMap[it.uid] ?: 0L }, key = { "f" + it.uid }) { f ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Surface).clickable { onChat(f.uid) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(f.name, 40)
+                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                    Text(f.name, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(if (fr.unreadMap.containsKey(f.uid)) "Pesan baru" else "ID ${f.id}", color = if (fr.unreadMap.containsKey(f.uid)) C.Aqua else C.Subtle, fontSize = 12.sp)
+                }
+                if (fr.unreadMap.containsKey(f.uid)) Box(Modifier.size(10.dp).clip(CircleShape).background(C.Aqua))
+                IconBtn(Ic.Cam, "Panggilan video", { call(f) }, size = 36.dp)
+            }
         }
     }
 }

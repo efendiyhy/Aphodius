@@ -230,6 +230,13 @@ app.whenReady().then(async () => {
     if (tree.ids[id] !== 'uidA' || tree.users.uidA.id !== id) throw new Error('ID tidak tersimpan di server');
     setAt('ids/TEMAN234', 'uidB'); setAt('users/uidB', { name: 'Budi', id: 'TEMAN234' });
     await ev(`(function(){var i=[...document.querySelectorAll('input')].find(x=>/ID teman/.test(x.placeholder)); i.value='teman-234'; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));})()`); await wait(600);
+    if (!tree.req || !tree.req.uidB || !tree.req.uidB.uidA || tree.req.uidB.uidA.i !== id) throw new Error('permintaan teman tidak terkirim');
+    if (await ev(`Friends.list.length`)) throw new Error('teman langsung masuk sebelum diterima');
+    setAt('acc/uidA/uidB', { n: 'Budi', i: 'TEMAN234', t: Date.now() });
+    await ev(`Inbox.check()`); await wait(700);
+    if (!(await ev(`Friends.list.some(f=>f.uid==='uidB')`))) throw new Error('teman yang menerima tidak masuk daftar');
+    if (tree.acc && tree.acc.uidA && tree.acc.uidA.uidB) throw new Error('catatan acc tidak dibersihkan');
+    await ev(`State.stack=[]; UI.go({t:'profile'})`); await wait(600);
     if (!(await ev(`document.body.innerText.includes('Budi')`))) throw new Error('teman tidak tampil');
     setAt('dm/uidA_uidB/-N000000000000001aa', { u: 'uidB', m: 'Halo, nonton yuk', t: Date.now() });
     await ev(`UI.go({t:'dm', uid:'uidB'})`); await wait(800);
@@ -240,6 +247,49 @@ app.whenReady().then(async () => {
     if (!(await ev(`document.querySelector('.dmlist').innerText.includes('Ayo!')`))) throw new Error('pesan sendiri tidak tampil');
     await shot('13b-chat-teman');
     await ev('UI.back()');
+  });
+  await step('inbox: permintaan masuk, terima/tolak, badge, emoji', async () => {
+    setAt('req/uidA/uidC', { n: 'Citra', i: 'CITRA555', t: Date.now() });
+    setAt('req/uidA/uidD', { n: 'Dedi', i: 'DEDI7777', t: Date.now() });
+    setAt('dm/uidA_uidB/-N000000000000009zz', { u: 'uidB', m: 'Ada pesan baru', t: Date.now() });
+    setAt('inbox/uidA/uidB', Date.now() + 120000);
+    await ev(`Inbox.check()`); await wait(900);
+    if ((await ev(`Inbox.badge`)) !== 3) throw new Error('badge salah: ' + (await ev(`Inbox.badge`)));
+    if (!(await ev(`document.querySelector('.rnav .inbadge').textContent==='3'`))) throw new Error('badge di menu tidak tampil');
+    await ev(`document.querySelectorAll('.rnav')[document.querySelectorAll('.rnav').length-1].click()`); await wait(800);
+    const txt = await ev(`document.body.innerText`);
+    if (!/Citra/.test(txt) || !/Dedi/.test(txt) || !/TERIMA/.test(txt) || !/TOLAK/.test(txt)) throw new Error('inbox tidak menampilkan permintaan');
+    await shot('13c-inbox');
+    await ev(`[...document.querySelectorAll('button')].find(b=>b.textContent==='TERIMA').click()`); await wait(900);
+    if (!tree.acc || !tree.acc.uidC || !tree.acc.uidC.uidA) throw new Error('penerimaan tidak dikabarkan ke pengirim');
+    if (tree.req.uidA && tree.req.uidA.uidC) throw new Error('permintaan tidak dihapus setelah diterima');
+    await ev(`[...document.querySelectorAll('button')].find(b=>b.textContent==='TOLAK').click()`); await wait(900);
+    if (tree.req.uidA && tree.req.uidA.uidD) throw new Error('permintaan tidak dihapus setelah ditolak');
+    if (await ev(`Friends.list.some(f=>f.uid==='uidD')`)) throw new Error('yang ditolak malah jadi teman');
+    // emoji di chat pribadi
+    await ev(`UI.go({t:'dm', uid:'uidB'})`); await wait(700);
+    await ev(`document.querySelector('.dmbox .chatin .iconbtn').click()`); await wait(200);
+    if ((await ev(`document.querySelectorAll('.emopop .emo').length`)) < 20) throw new Error('pemilih emoji tidak muncul: ' + (await ev(`document.querySelector('.dmbox .chatin').outerHTML.slice(0,600)`)));
+    await ev(`document.querySelector('.emopop .emo').click()`);
+    if (!(await ev(`/\\p{Extended_Pictographic}/u.test(document.querySelector('.dmbox input').value)`))) throw new Error('emoji tidak masuk ke kolom tulis');
+    await ev(`document.querySelector('.dmbox input').value=''; UI.back(); UI.back();`);
+  });
+  await step('video call teman: telepon masuk, terima, akhiri', async () => {
+    setAt('call/uidA', { from: 'uidB', n: 'Budi', st: 'ring', cid: 'abc12345', t: Date.now() });
+    await wait(3800);
+    if (!(await ev(`!!document.getElementById('callin')`))) throw new Error('panggilan masuk tidak muncul');
+    await shot('13d-panggilan-masuk');
+    await ev(`[...document.querySelectorAll('#callin button')].find(b=>/TOLAK/.test(b.textContent)).click()`); await wait(500);
+    if (tree.call && tree.call.uidA) throw new Error('penolakan tidak menghapus panggilan');
+    // telepon keluar
+    await ev(`window.__room = Nobar.room; Nobar.room = null; Call.start(Friends.list.find(f=>f.uid==="uidB")); true`); await wait(1500);
+    if (!tree.call || !tree.call.uidB || tree.call.uidB.from !== 'uidA' || tree.call.uidB.st !== 'ring') throw new Error('panggilan keluar tidak tercatat: ' + JSON.stringify(tree.call) + ' ' + (await ev(`document.body.innerText.slice(-200)`)));
+    if (!(await ev(`!!document.getElementById('callov')`))) throw new Error('layar panggilan tidak tampil');
+    await shot('13e-layar-panggilan');
+    await ev(`document.querySelector('#callov .hang').click()`); await wait(500);
+    if (tree.call && tree.call.uidB) throw new Error('akhiri tidak menghapus panggilan');
+    if (await ev(`!!document.getElementById('callov')`)) throw new Error('layar panggilan tidak tertutup');
+    await ev(`Nobar.room = window.__room; true`);
   });
   await step('nobar: putar bersama mengikuti perintah teman', async () => {
     const c = global.__code;

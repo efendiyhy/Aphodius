@@ -39,7 +39,7 @@ var ICON_PATHS = {
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3', micoff: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3M3 3l18 18',
   info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7.5v.5', down: 'M6 9l6 6 6-6',
   cam: 'M3 7h12v10H3zM15 11l6-4v10l-6-4', camoff: 'M3 7h12v10H3zM15 11l6-4v10l-6-4M3 3l18 18',
-  chat: 'M4 5h16v11H9l-5 4z', people: 'M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3-5 6-5s6 2 6 5M14 15c4 0 8 1 8 5',
+  mail: 'M3 6h18v12H3zM3 7l9 7 9-7', chat: 'M4 5h16v11H9l-5 4z', people: 'M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3-5 6-5s6 2 6 5M14 15c4 0 8 1 8 5',
   copy: 'M9 9h11v11H9zM5 15V4h11', send: 'M3 11l18-8-8 18-2-8z', moon: 'M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z', skip: 'M12 5v14M5 12h14', star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
   quality: 'M4 6h16M4 12h16M4 18h16M8 4v4M15 10v4M10 16v4', speed: 'M12 4a9 9 0 1 0 9 9M12 13l5-5', crop: 'M7 3v14h14M3 7h14v14', sound: 'M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6', vol: 'M4 9h4l5-4v14l-5-4H4zM17 8a5 5 0 0 1 0 8',
   aspect: 'M4 6h16v12H4zM8 10h8v4H8z', settings: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM4 12h2M18 12h2M12 4v2M12 18v2', history: 'M4 12a8 8 0 1 0 3-6M4 4v4h4M12 8v5l3 2', trash: 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',

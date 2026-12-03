@@ -229,6 +229,7 @@ class AppState(ctx: Context) {
     val store = Store(ctx)
     val nobar = Nobar(ctx)
     val friends by lazy { Friends(ctx, nobar.fb) { nickname } }
+    val calls by lazy { Calls(ctx, nobar.fb, friends, { nickname }, { nobar.room != null }) }
     var crashInfo by mutableStateOf<String?>(null)
     /** Kode ruangan dari link undangan aphodius://join/KODE, menunggu diproses setelah aplikasi siap. */
     var pendingJoin by mutableStateOf<String?>(null)

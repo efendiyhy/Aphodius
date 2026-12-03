@@ -74,7 +74,7 @@ fun rememberCamAction(room: NobarRoom): () -> Unit {
 }
 
 @Composable
-private fun VideoTile(track: org.webrtc.VideoTrack, mirror: Boolean, label: String, modifier: Modifier = Modifier) {
+internal fun VideoTile(track: org.webrtc.VideoTrack, mirror: Boolean, label: String, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val view = remember(track) {
         org.webrtc.SurfaceViewRenderer(ctx).apply {

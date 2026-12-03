@@ -374,8 +374,15 @@ function VoiceEngine(room) {
   this.ice = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
 }
 VoiceEngine.prototype = {
-  async start(current) {
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+  async start(current, withVideo) {
+    var aud = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: aud, video: withVideo ? { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } } : false });
+    } catch (e) { // kamera tidak ada/ditolak: lanjut hanya suara
+      if (!withVideo || e.name === 'NotAllowedError' && /Permission denied by system/.test(e.message || '')) throw e;
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: aud, video: false });
+    }
+    if (this.stream.getVideoTracks().length) this.preview = new MediaStream(this.stream.getVideoTracks());
     this.stream.getAudioTracks().forEach(function (t) { t.enabled = true; });
     var room = this.room, self = this;
     this.watch(room.me, this.stream); // indikator bicara untuk diri sendiri (diam saat mik dimatikan)

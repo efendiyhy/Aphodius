@@ -54,6 +54,8 @@ function sideNav() {
     if (key === 'profile') return; // profil ada di avatar bawah
     rail.append(h('button', { class: 'rnav' + (cur === key ? ' on' : ''), 'aria-label': label, onclick: function () { goTab(key); } }, icon(ic, 22), h('span', { class: 'tipr' }, label)));
   });
+  rail.append(h('button', { class: 'rnav' + (cur === 'inbox' ? ' on' : ''), 'aria-label': 'Inbox', onclick: function () { State.stack = [{ t: 'inbox' }]; State.film = null; render(); } },
+    icon('mail', 22), h('span', { class: 'inbadge', style: { display: Inbox.badge ? '' : 'none' } }, Inbox.badge > 9 ? '9+' : String(Inbox.badge)), h('span', { class: 'tipr' }, 'Inbox')));
   return h('div', { class: 'side' },
     h('button', { class: 'logo', title: 'Beranda', onclick: function () { goTab('home'); } }, h('img', { src: 'icon.png', alt: 'Aphodius' })),
     rail,
@@ -75,6 +77,7 @@ function screenFor(r) {
     case 'history': return historyScreen(State);
     case 'nobar': return nobarScreen(State);
     case 'dm': return dmScreen(r.uid, State);
+    case 'inbox': return inboxScreen(State);
     case 'queue': return queueScreen(State);
     case 'all': return allScreen(r);
   }

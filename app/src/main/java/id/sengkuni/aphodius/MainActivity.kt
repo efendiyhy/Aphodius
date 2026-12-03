@@ -31,9 +31,13 @@ sealed interface Route {
     data class Nobar(val filmId: String? = null) : Route
     data object History : Route
     data class Chat(val uid: String) : Route
+    data object Inbox : Route
 }
 
 class MainActivity : FragmentActivity() {
+    override fun onStart() { super.onStart(); AppFg.on = true }
+    override fun onStop() { super.onStop(); AppFg.on = false }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -131,21 +135,20 @@ fun App(s: AppState) {
     LaunchedEffect(s.pendingJoin) { if (s.pendingJoin != null) stack = listOf(Route.Nobar()) }
     val top = stack.lastOrNull()
     BackHandler(enabled = top == null && tab != Tab.Home) { s.extraOpen = false; tab = Tab.Home }
-    BackHandler(enabled = top is Route.Detail || top is Route.Search || top is Route.Chat) { stack = stack.dropLast(1) }
-    // pesan baru dari teman: cek tiap 45 detik selama aplikasi terbuka
+    BackHandler(enabled = top is Route.Detail || top is Route.Search || top is Route.Chat || top is Route.Inbox) { stack = stack.dropLast(1) }
+    // inbox: permintaan teman + pesan baru tiap 15 detik, dan panggilan masuk tiap 3 detik, selama aplikasi hidup
     val appCtx = androidx.compose.ui.platform.LocalContext.current
+    val notifPerm = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
-        val told = HashMap<String, Long>()
+        if (android.os.Build.VERSION.SDK_INT >= 33) notifPerm.launch("android.permission.POST_NOTIFICATIONS")
+        runCatching { s.friends.ensureId() }
         while (true) {
-            kotlinx.coroutines.delay(45_000)
-            if (s.friends.list.isEmpty() || stack.lastOrNull() is Route.Chat) continue
-            runCatching { s.friends.unread() }.getOrNull()?.forEach { (k, t) ->
-                if (told[k] == t) return@forEach
-                told[k] = t
-                s.friends.list.firstOrNull { it.uid == k }?.let { android.widget.Toast.makeText(appCtx, "💬 Pesan baru dari ${it.name} (Profil → Teman)", android.widget.Toast.LENGTH_LONG).show() }
-            }
+            val t = stack.lastOrNull()
+            s.friends.check((t as? Route.Chat)?.uid) { title, body -> Notify.show(appCtx, title, body) }
+            kotlinx.coroutines.delay(15_000)
         }
     }
+    LaunchedEffect(Unit) { s.calls.watch() }
 
     fun open(f: Film) { stack = stack + Route.Detail(f.id) }
     fun play(f: Film) { stack = stack + Route.Play(f.id, if (f.isSeries) s.resumeEp(f) else -1) }
@@ -174,6 +177,7 @@ fun App(s: AppState) {
             Route.Search -> SearchScreen(s, onBack = { stack = stack.dropLast(1) }, onOpen = ::open, onPlay = ::play)
             Route.Profile -> ProfileScreen(s, onBack = { stack = stack.dropLast(1) }, onHistory = { stack = stack + Route.History }, onChat = { stack = stack + Route.Chat(it) })
             is Route.Chat -> DmScreen(s, top.uid, onBack = { stack = stack.dropLast(1) })
+            Route.Inbox -> InboxScreen(s, onBack = { stack = stack.dropLast(1) }, onChat = { stack = stack + Route.Chat(it) })
             Route.History -> HistoryScreen(s, onBack = { stack = stack.dropLast(1) }, onOpen = ::open)
             is Route.Nobar -> NobarScreen(s, top.filmId, onBack = { stack = stack.dropLast(1) }, onWatch = { f -> stack = stack + Route.Play(f.id) })
             null -> Column(Modifier.fillMaxSize()) {
@@ -181,7 +185,7 @@ fun App(s: AppState) {
                 s.update?.let { u -> UpdateBanner(u) { stack = stack + Route.Profile } }
                 Box(Modifier.weight(1f)) {
                     when (if (tab == Tab.MyList || tab == Tab.Extra) (if (s.extra) Tab.Extra else Tab.MyList) else tab) {
-                        Tab.Home -> HomeScreen(s, ::open, ::play, onSearch = { stack = stack + Route.Search }, onProfile = { stack = stack + Route.Profile }, onNobar = { stack = stack + Route.Nobar() })
+                        Tab.Home -> HomeScreen(s, ::open, ::play, onSearch = { stack = stack + Route.Search }, onProfile = { stack = stack + Route.Profile }, onInbox = { stack = stack + Route.Inbox }, onNobar = { stack = stack + Route.Nobar() })
                         Tab.New -> NewScreen(s, ::open, ::play)
                         Tab.Movie -> BrowseScreen(s, false, ::open, onSearch = { stack = stack + Route.Search })
                         Tab.Series -> BrowseScreen(s, true, ::open, onSearch = { stack = stack + Route.Search })
@@ -194,5 +198,6 @@ fun App(s: AppState) {
                 BottomNav(cur, s.extra) { if (it != Tab.Extra) s.extraOpen = false; tab = it }
             }
         }
+        CallOverlay(s)
     }
 }

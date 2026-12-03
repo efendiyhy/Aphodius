@@ -216,3 +216,20 @@ body.saver .poster img { image-rendering: auto; }
 .fr .grow { flex: 1; }
 .frdot { width: 10px; height: 10px; border-radius: 50%; background: var(--aqua); }
 .dmbox { height: calc(100vh - 190px); max-width: 760px; }
+
+/* Inbox, emoji, panggilan video */
+.rnav { position: relative; }
+.inbadge { position: absolute; top: 4px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #ff4d4d; color: #fff; font-size: 11px; font-weight: 800; line-height: 16px; text-align: center; }
+.emopop { position: absolute; left: 10px; bottom: 58px; width: 300px; display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px; padding: 8px; background: var(--surface); border: 1px solid var(--outline); border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.5); z-index: 20; }
+.emo { font-size: 20px; padding: 4px 0; border-radius: 8px; background: none; border: 0; cursor: pointer; } .emo:hover { background: var(--high); }
+.callin { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 2000; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--aqua); box-shadow: 0 10px 40px rgba(0,0,0,.6); min-width: 380px; }
+.callin .grow { flex: 1; }
+.callov { position: fixed; inset: 0; z-index: 1900; background: #000; display: flex; align-items: center; justify-content: center; }
+.callov .rv { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.callov.novid .rv { visibility: hidden; }
+.callov .lv { position: absolute; right: 24px; bottom: 110px; width: 220px; height: 165px; object-fit: cover; border-radius: 14px; border: 2px solid rgba(255,255,255,.25); background: #111; transform: scaleX(-1); }
+.callov .cinfo { position: absolute; top: 28px; left: 0; right: 0; text-align: center; text-shadow: 0 2px 10px rgba(0,0,0,.8); }
+.callov .cinfo .cn { font-size: 26px; display: block; } .callov .cinfo .cs { color: var(--muted); margin-top: 4px; }
+.callov .cbar { position: absolute; bottom: 28px; left: 0; right: 0; display: flex; justify-content: center; gap: 18px; }
+.cbtn { width: 58px; height: 58px; border-radius: 50%; border: 0; cursor: pointer; background: rgba(255,255,255,.18); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+.cbtn.off { background: #fff; color: #111; } .cbtn.hang { background: #e53935; }

@@ -355,7 +355,7 @@ fun EmptyState(s: AppState, text: String) {
 
 /* ---------------- BERANDA ---------------- */
 @Composable
-fun HomeScreen(s: AppState, onOpen: (Film) -> Unit, onPlay: (Film) -> Unit, onSearch: () -> Unit, onProfile: () -> Unit, onNobar: () -> Unit = {}) {
+fun HomeScreen(s: AppState, onOpen: (Film) -> Unit, onPlay: (Film) -> Unit, onSearch: () -> Unit, onProfile: () -> Unit, onInbox: () -> Unit = {}, onNobar: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var picked by remember { mutableStateOf<String?>(null) }
     val land = LocalConfiguration.current.screenWidthDp > 600
@@ -380,6 +380,12 @@ fun HomeScreen(s: AppState, onOpen: (Film) -> Unit, onPlay: (Film) -> Unit, onSe
                 IconBtn(Ic.Refresh, "Muat ulang", { scope.launch { s.refresh() } }, tint = if (s.refreshing) C.Aqua else Color.White)
                 Spacer(Modifier.width(8.dp))
                 IconBtn(Ic.People, "Nobar", onNobar)
+                Spacer(Modifier.width(8.dp))
+                Box {
+                    IconBtn(Ic.Mail, "Inbox", onInbox)
+                    if (s.friends.badge > 0) Text(if (s.friends.badge > 9) "9+" else s.friends.badge.toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black,
+                        modifier = Modifier.align(Alignment.TopEnd).clip(CircleShape).background(Color(0xFFFF4D4D)).padding(horizontal = 5.dp, vertical = 1.dp))
+                }
                 Spacer(Modifier.width(8.dp))
                 IconBtn(Ic.Search, "Cari", onSearch)
                 Spacer(Modifier.width(8.dp))
