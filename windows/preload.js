@@ -17,5 +17,5 @@ contextBridge.exposeInMainWorld('aph', {
   dlStart: (id, url) => ipcRenderer.invoke('dl:start', { id, url }), dlCancel: (id) => ipcRenderer.invoke('dl:cancel', id),
   dlRemove: (id) => ipcRenderer.invoke('dl:remove', id), dlExists: (id) => ipcRenderer.invoke('dl:exists', id), dlFolder: () => ipcRenderer.invoke('dl:folder'),
   onDl: (cb) => on('dl:progress', cb),
-  updStart: (url) => ipcRenderer.invoke('upd:start', url), onUpd: (cb) => on('upd:progress', cb),
+  updPrepare: (url) => ipcRenderer.invoke('upd:prepare', url), updApply: () => ipcRenderer.invoke('upd:apply'), onUpd: (cb) => on('upd:progress', cb),
 });

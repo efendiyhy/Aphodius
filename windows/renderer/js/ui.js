@@ -13,8 +13,27 @@ function meta(f) {
 }
 function kind(f) { return isSeries(f) ? 'Series' : 'Film'; }
 function initials(n) { return String(n || '?').trim().slice(0, 1).toUpperCase() || '?'; }
-function avatar(name, size) {
-  return h('span', { class: 'avatar', style: { width: size + 'px', height: size + 'px', fontSize: Math.round(size * 0.42) + 'px' } }, initials(name));
+function avatar(name, size, photo) {
+  var ok = photo && /^data:image\/(jpeg|png|webp);base64,/.test(photo); // hanya gambar data: (foto dari teman tidak boleh memuat alamat luar)
+  return h('span', { class: 'avatar', style: { width: size + 'px', height: size + 'px', fontSize: Math.round(size * 0.42) + 'px' } },
+    ok ? h('img', { src: photo, alt: '', draggable: false }) : initials(name));
+}
+/** Pilih foto dari komputer: dipotong persegi dari tengah, diperkecil 192 px, jadi JPEG kecil (cukup ringan untuk dibagikan ke teman). */
+function pickPhoto(done) {
+  var inp = h('input', { type: 'file', accept: 'image/*', style: { display: 'none' } });
+  inp.onchange = function () {
+    var f = inp.files && inp.files[0]; inp.remove(); if (!f) return;
+    var img = new Image(), url = URL.createObjectURL(f);
+    img.onerror = function () { URL.revokeObjectURL(url); toast('File itu bukan gambar yang bisa dibuka'); };
+    img.onload = function () {
+      var s = Math.min(img.width, img.height), c = document.createElement('canvas'); c.width = c.height = 192;
+      c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 192, 192); URL.revokeObjectURL(url);
+      var q = 0.85, out = c.toDataURL('image/jpeg', q); while (out.length > 24000 && q > 0.4) { q -= 0.15; out = c.toDataURL('image/jpeg', q); }
+      done(out);
+    };
+    img.src = url;
+  };
+  document.body.append(inp); inp.click();
 }
 function btn(text, iconName, primary, onclick, extra) {
   return h('button', { class: 'btn' + (primary ? ' primary' : '') + (extra ? ' ' + extra : ''), onclick: onclick }, iconName ? icon(iconName, 18) : null, text);
@@ -246,9 +265,9 @@ function homeScreen(state) {
     h('div', { class: 'sp' }),
     h('button', { class: 'pill icon' + (App.refreshing ? ' spin' : ''), title: 'Muat ulang', onclick: function () { App.refresh(); } }, icon('refresh', 18)),
     h('button', { class: 'pill', onclick: function () { UI.go({ t: 'search' }); } }, icon('search', 18), 'Cari'),
-    h('button', { class: 'mebtn', onclick: function () { UI.go({ t: 'profile' }); } }, avatar(App.nickname, 34), h('span', {}, App.nickname || 'Profil'))));
+    h('button', { class: 'mebtn', onclick: function () { UI.go({ t: 'profile' }); } }, avatar(App.nickname, 34, App.photo), h('span', {}, App.nickname || 'Profil'))));
   if (App.netError && films.length) page.append(h('div', { class: 'banner' }, h('span', { class: 'grow' }, 'Tidak ada koneksi. Menampilkan data tersimpan terakhir.'), btn('Coba lagi', null, false, function () { App.refresh(); })));
-  if (state.update) page.append(h('div', { class: 'banner up', onclick: function () { aph.open(state.update.url); } }, icon('ext', 18), h('span', { class: 'grow' }, 'Versi ' + state.update.version + ' tersedia. Klik untuk mengunduh.')));
+  if (state.update) page.append(updateBanner(state));
   if (!films.length) { page.append(emptyState(App.loaded ? 'Belum ada film.\nTambahkan lewat web Master Stream, lalu tekan Muat ulang.' : 'Memuat data\u2026')); return page; }
   if (state.genre) {
     var gl = films.filter(function (f) { return f.genres.indexOf(state.genre) >= 0; });
@@ -413,6 +432,23 @@ function detailScreen(id) {
   return page;
 }
 
+/* ---------- BANNER PEMBARUAN ---------- */
+function updateBanner(state) {
+  var u = state.update, can = state.canUpdate, txt = h('span', { class: 'grow' }), act = h('button', { class: 'btn primary' });
+  var errBack = function () { txt.textContent = 'Pembaruan otomatis gagal (' + Update.err + ').'; act.textContent = 'UNDUH MANUAL'; act.onclick = function () { aph.open(u.page || u.url); }; };
+  var install = async function () { txt.textContent = 'Memasang versi ' + u.version + '… aplikasi akan menyala lagi sendiri.'; act.remove(); if (!(await Update.install())) errBack(); };
+  var download = async function () {
+    act.disabled = true;
+    var ok = await Update.prepare(u, function (p) { txt.textContent = 'Mengunduh versi ' + u.version + '… ' + (p.total ? Math.round(p.got * 100 / p.total) + '%' : Math.round(p.got / 1048576) + ' MB'); });
+    if (ok) install(); else errBack(); act.disabled = false;
+  };
+  if (!can) { txt.textContent = 'Versi ' + u.version + ' tersedia.'; act.textContent = 'BUKA UNDUHAN'; act.onclick = function () { aph.open(u.page || u.url); }; }
+  else if (Update.ready) { txt.textContent = 'Versi ' + u.version + ' sudah diunduh dan siap dipasang.'; act.textContent = 'PERBARUI SEKARANG'; act.onclick = install; }
+  else if (Update.busy) { txt.textContent = 'Mengunduh versi ' + u.version + ' di latar belakang…'; act.textContent = 'PASANG SETELAH SELESAI'; act.onclick = download; }
+  else { txt.textContent = 'Versi ' + u.version + ' tersedia.'; act.textContent = 'PERBARUI SEKARANG'; act.onclick = download; }
+  return h('div', { class: 'banner up' }, icon('download', 18), txt, act);
+}
+
 /* ---------- PROFIL ---------- */
 function profileScreen(state) {
   var page = h('div', { class: 'page' });
@@ -420,7 +456,11 @@ function profileScreen(state) {
   var rer = state.rerender;
   /* nama */
   var nm = h('input', { class: 'field', value: App.nickname, maxlength: 24, placeholder: 'Nama sapaan' });
-  page.append(h('div', { class: 'panel' }, h('div', { style: { display: 'flex', gap: '14px', alignItems: 'center' } }, avatar(App.nickname, 56),
+  page.append(h('div', { class: 'panel' }, h('div', { style: { display: 'flex', gap: '14px', alignItems: 'center' } },
+    h('div', { class: 'avwrap' },
+      h('button', { class: 'avbtn', title: 'Ganti foto', 'aria-label': 'Ganti foto profil', onclick: function () { pickPhoto(function (p) { App.set('photo', p); Friends.publishName(); toast('Foto profil disimpan'); rer(); }); } },
+        avatar(App.nickname, 84, App.photo), h('span', { class: 'avcam' }, icon('cam', 14))),
+      App.photo ? h('button', { class: 'avdel', onclick: function () { App.set('photo', ''); Friends.publishName(); toast('Foto dihapus'); rer(); } }, 'Hapus foto') : h('span', { class: 'avdel muted' }, 'Ketuk untuk tambah foto')),
     h('div', { style: { flex: 1 } }, h('h4', {}, 'Nama sapaan'), nm)),
     h('div', { class: 'acts', style: { marginTop: '12px' } }, btn('SIMPAN', null, true, function () { App.set('nickname', nm.value.trim()); Friends.publishName(); toast('Nama disimpan'); rer(); }))));
 
@@ -507,8 +547,6 @@ function profileScreen(state) {
   var win = h('div', { class: 'panel' }, h('h4', {}, 'Windows'));
   win.append(h('div', { class: 'line' }, h('div', { class: 'grow' }, 'Tetap di baki saat ditutup', h('small', {}, 'Tombol X menyembunyikan jendela; film dan suara tetap jalan. Keluar lewat ikon baki.')),
     toggle(App.trayClose, function (on) { App.set('trayClose', on); aph.setCfg({ trayClose: on }); })));
-  win.append(h('div', { class: 'line' }, h('div', { class: 'grow' }, 'Mode TV', h('small', {}, 'Tampilan lebih besar, navigasi dengan tombol panah, Enter, dan Esc')),
-    toggle(App.tvMode, function (on) { App.set('tvMode', on); applyMode(); })));
   win.append(h('div', { class: 'line' }, h('div', { class: 'grow' }, 'Hemat memori', h('small', {}, 'Poster lebih kecil dan cache dibersihkan berkala')),
     toggle(App.saver, function (on) { App.set('saver', on); Thumbs.clear && Thumbs.clear(); applyMode(); })));
   win.append(h('div', { class: 'line' }, h('div', { class: 'grow' }, 'Buka lewat link undangan', h('small', {}, 'Daftarkan aphodius://join/KODE ke Windows (hanya versi terpasang/portabel di folder yang sama)')),
@@ -536,9 +574,9 @@ function profileScreen(state) {
     msg.textContent = 'Memeriksa…';
     try { var u = await Update.check(state.version); state.update = u; msg.textContent = u ? 'Versi ' + u.version + ' tersedia.' : 'Sudah versi terbaru.'; if (u) {
         upd.append(btn('PERBARUI SEKARANG', 'download', true, async function () {
-          msg.textContent = 'Mengunduh…'; var off = aph.onUpd(function (p) { msg.textContent = 'Mengunduh… ' + (p.total ? Math.round(p.got * 100 / p.total) + '%' : Math.round(p.got / 1048576) + ' MB'); });
-          var r = await aph.updStart(u.url); off();
-          if (!r.ok) { msg.textContent = 'Pembaruan otomatis gagal (' + r.error + '). Membuka halaman unduhan…'; aph.open(u.page || u.url); }
+          msg.textContent = 'Mengunduh…'; var ok = await Update.prepare(u, function (p) { msg.textContent = 'Mengunduh… ' + (p.total ? Math.round(p.got * 100 / p.total) + '%' : Math.round(p.got / 1048576) + ' MB'); });
+          if (ok && await Update.install()) { msg.textContent = 'Memasang… aplikasi menyala lagi sendiri.'; return; }
+          msg.textContent = 'Pembaruan otomatis gagal (' + Update.err + '). Membuka halaman unduhan…'; aph.open(u.page || u.url);
         }), btn('UNDUH MANUAL', 'ext', false, function () { aph.open(u.page || u.url); }));
       } }
     catch (e) { msg.textContent = 'Gagal memeriksa: ' + (e.message || e); }

@@ -30,9 +30,21 @@ var Friends = {
     return this.myId;
   },
   publishName: function () {
-    return Fb.req('PUT', 'users/' + Fb.uid, JSON.stringify({ name: (App.nickname || 'Tamu').slice(0, 30), id: this.myId })).catch(function () {});
+    return Fb.req('PUT', 'users/' + Fb.uid, JSON.stringify({ name: (App.nickname || 'Tamu').slice(0, 30), id: this.myId, photo: App.photo || null })).catch(function () {});
   },
 
+  /** Foto teman: dibaca dari users/<uid>.photo, disimpan lokal agar tampil langsung. */
+  photos: Store.get('fr.photos', {}),
+  async loadPhotos() {
+    var self = this, changed = false;
+    await Promise.all(this.list.map(async function (fr) {
+      var u = await Fb.req('GET', 'users/' + fr.uid).catch(function () { return null; });
+      if (!u || u.code !== 200 || u.text === 'null') return;
+      var p = JSON.parse(u.text).photo || '';
+      if ((self.photos[fr.uid] || '') !== p) { if (p) self.photos[fr.uid] = p; else delete self.photos[fr.uid]; changed = true; }
+    }));
+    if (changed) { Store.set('fr.photos', this.photos); render(); }
+  },
   /** Kirim permintaan pertemanan. Jika dia sudah lebih dulu meminta kita, langsung diterima. */
   async add(raw) {
     var id = this.normId(raw);
@@ -175,7 +187,7 @@ function friendsPanel(state) {
     clear(box);
     if (!Friends.list.length) box.append(h('div', { class: 'muted', style: { marginTop: '8px' } }, 'Belum ada teman. Masukkan ID teman untuk mengirim permintaan, atau bagikan ID kamu.'));
     Friends.list.forEach(function (f) {
-      box.append(h('div', { class: 'fr' }, avatar(f.name, 32), h('div', { class: 'grow' }, h('b', {}, f.name), h('div', { class: 'muted' }, 'ID ' + f.id)),
+      box.append(h('div', { class: 'fr' }, avatar(f.name, 32, Friends.photos[f.uid]), h('div', { class: 'grow' }, h('b', {}, f.name), h('div', { class: 'muted' }, 'ID ' + f.id)),
         unread[f.uid] ? h('span', { class: 'frdot', title: 'Pesan baru' }) : null,
         h('button', { class: 'iconbtn', title: 'Panggilan video', onclick: function () { Call.start(f); } }, icon('cam', 18)),
         btn('CHAT', null, true, function () { UI.go({ t: 'dm', uid: f.uid }); }),
@@ -192,7 +204,7 @@ function dmScreen(uid, state) {
   var f = Friends.list.find(function (x) { return x.uid === uid; }) || { uid: uid, name: 'Teman', id: '' };
   var page = h('div', { class: 'page dm' });
   var status = h('div', { class: 'muted' }, 'ID ' + f.id);
-  page.append(h('div', { class: 'topbar' }, h('button', { class: 'iconbtn', onclick: UI.back }, icon('back', 20)), avatar(f.name, 32), h('div', { class: 'grow' }, h('h1', {}, f.name), status), h('button', { class: 'iconbtn', title: 'Panggilan video', onclick: function () { Call.start(f); } }, icon('cam', 22))));
+  page.append(h('div', { class: 'topbar' }, h('button', { class: 'iconbtn', onclick: UI.back }, icon('back', 20)), avatar(f.name, 32, Friends.photos[f.uid]), h('div', { class: 'grow' }, h('h1', {}, f.name), status), h('button', { class: 'iconbtn', title: 'Panggilan video', onclick: function () { Call.start(f); } }, icon('cam', 22))));
   var list = h('div', { class: 'chatlist dmlist' });
   var inp = h('input', { placeholder: 'Tulis pesan…', maxlength: 500 });
   var lastKey = '';
@@ -242,7 +254,7 @@ function inboxScreen(state) {
     var p2 = h('div', { class: 'panel' }, h('h4', {}, 'Pesan'));
     if (!Friends.list.length) p2.append(h('div', { class: 'muted' }, 'Belum ada teman. Tambahkan di Profil → Teman.'));
     Friends.list.slice().sort(function (a, b) { return (Inbox.unread[b.uid] || 0) - (Inbox.unread[a.uid] || 0); }).forEach(function (f) {
-      p2.append(h('div', { class: 'fr', style: { cursor: 'pointer' }, onclick: function () { UI.go({ t: 'dm', uid: f.uid }); } }, avatar(f.name, 36),
+      p2.append(h('div', { class: 'fr', style: { cursor: 'pointer' }, onclick: function () { UI.go({ t: 'dm', uid: f.uid }); } }, avatar(f.name, 36, Friends.photos[f.uid]),
         h('div', { class: 'grow' }, h('b', {}, f.name), h('div', { class: 'muted' }, Inbox.unread[f.uid] ? 'Pesan baru' : 'ID ' + f.id)),
         Inbox.unread[f.uid] ? h('span', { class: 'frdot' }) : null,
         h('button', { class: 'iconbtn', title: 'Panggilan video', onclick: function (e) { e.stopPropagation(); Call.start(f); } }, icon('cam', 18))));
@@ -347,7 +359,7 @@ var Call = {
   showIncoming: function (inc) {
     if (document.getElementById('callin')) return;
     this.ring(true);
-    document.body.append(h('div', { id: 'callin', class: 'callin' }, avatar(inc.name, 54), h('div', { class: 'grow' }, h('b', {}, inc.name), h('div', { class: 'muted' }, 'Panggilan video masuk…')),
+    document.body.append(h('div', { id: 'callin', class: 'callin' }, avatar(inc.name, 54, Friends.photos[inc.uid]), h('div', { class: 'grow' }, h('b', {}, inc.name), h('div', { class: 'muted' }, 'Panggilan video masuk…')),
       btn('TERIMA', 'cam', true, function () { Call.accept(inc); }), btn('TOLAK', null, false, function () { Call.decline(inc); })));
     Inbox.notify('📞 ' + inc.name, 'Panggilan video masuk');
   },

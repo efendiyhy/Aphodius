@@ -56,7 +56,7 @@ var App = {
   cropOn: Store.get('cropOn', false), crop: Store.get('crop', [0, 0, 0, 0]),
   floatChat: Store.get('floatChat', true), duck: Store.get('duck', true), thumbPoster: Store.get('thumbPoster', true), surround: Store.get('surround', false),
   autoNext: Store.get('autoNext', true), subSize: Store.get('subSize', 24), outDev: Store.get('outDev', ''), intro: Store.get('intro', {}),
-  downloads: Store.get('downloads', {}), queue: Store.get('queue', []), trayClose: Store.get('trayClose', false), tvMode: Store.get('tvMode', false), saver: Store.get('saver', false),
+  downloads: Store.get('downloads', {}), queue: Store.get('queue', []), trayClose: Store.get('trayClose', false), photo: Store.get('photo', ''), saver: Store.get('saver', false),
   eq: Store.get('eq', EQ_FLAT), theme: Store.get('theme', 'samudra'), extraOpen: false, hintSeen: Store.get('hintSeen', false), sort: Store.get('sort', 'new'),
   etag: null, listeners: new Set(),
 
@@ -248,6 +248,18 @@ function applyTheme() {
 
 /* Cek pembaruan lewat rilis GitHub */
 var Update = {
+  ready: null, busy: false, err: '',
+  /** Unduh di latar belakang; setelah selesai Update.ready terisi dan pasang berikutnya instan. */
+  async prepare(u, onProg) {
+    if (this.busy || this.ready) return !!this.ready;
+    this.busy = true; this.err = '';
+    var off = aph.onUpd(function (p) { if (onProg) onProg(p); });
+    try { var r = await aph.updPrepare(u.url); if (r.ok) this.ready = u; else this.err = r.error || 'gagal'; }
+    finally { off(); this.busy = false; }
+    return !!this.ready;
+  },
+  async install() { var r = await aph.updApply(); if (!r.ok) this.err = r.error || 'gagal'; return r.ok; },
+
   API: 'https://api.github.com/repos/efendiyhy/Aphodius/releases/latest',
   cmp: function (a, b) {
     var x = String(a).replace(/^v/i, '').split('.').map(Number), y = String(b).replace(/^v/i, '').split('.').map(Number);

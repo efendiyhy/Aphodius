@@ -151,7 +151,7 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(['media', 'fullscreen', 'clipboard-sanitized-write', 'audioCapture', 'notifications', 'pictureInPicture'].includes(perm)));
   session.defaultSession.setPermissionCheckHandler(() => true);
   ipcMain.handle('open', (e, url) => { if (/^https?:\/\//i.test(String(url))) shell.openExternal(String(url)); });
-  ipcMain.handle('meta', () => ({ version: app.getVersion(), portable, installed: app.isPackaged && !portable, data: DATA, packaged: app.isPackaged }));
+  ipcMain.handle('meta', () => ({ version: app.getVersion(), portable, installed: app.isPackaged && !portable, canUpdate: app.isPackaged, data: DATA, packaged: app.isPackaged }));
   ipcMain.on('log', (e, line) => log('R ' + String(line).slice(0, 600)));
   ipcMain.handle('log:read', () => { try { return fs.readFileSync(LOG, 'utf8').slice(-20000); } catch (e) { return ''; } });
   ipcMain.handle('log:show', () => { try { shell.showItemInFolder(LOG); } catch (e) {} });
@@ -190,14 +190,22 @@ app.whenReady().then(() => {
   ipcMain.handle('dl:exists', (e, id) => { try { const s = fs.statSync(path.join(DL, safe(id) + '.mp4')); return { path: path.join(DL, safe(id) + '.mp4'), size: s.size }; } catch (x) { return null; } });
   ipcMain.handle('dl:folder', () => { fs.mkdirSync(DL, { recursive: true }); shell.openPath(DL); });
 
-  ipcMain.handle('upd:start', async (e, url) => {
+  /* Pembaruan: unduh ZIP di latar belakang (prepare), lalu pasang seketika (apply) tanpa unduh lagi. */
+  let readyZip = null;
+  ipcMain.handle('upd:prepare', async (e, url) => {
     if (!app.isPackaged) return { ok: false, error: 'hanya untuk versi terpasang' };
-    const dir = path.dirname(process.execPath);
-    try { fs.accessSync(dir, fs.constants.W_OK); } catch (x) { return { ok: false, error: 'folder aplikasi tidak bisa ditulis' }; }
+    try { fs.accessSync(path.dirname(process.execPath), fs.constants.W_OK); } catch (x) { return { ok: false, error: 'folder aplikasi tidak bisa ditulis' }; }
     const zip = path.join(os.tmpdir(), 'aphodius-update.zip');
     try {
-      await download(url, zip, (got, total) => { if (win && !win.isDestroyed()) win.webContents.send('upd:progress', { got, total }); });
-      const ps = path.join(os.tmpdir(), 'aphodius-update.ps1');
+      await download(url, zip + '.part', (got, total) => { if (win && !win.isDestroyed()) win.webContents.send('upd:progress', { got, total }); });
+      fs.renameSync(zip + '.part', zip); readyZip = zip; log('update siap diunduh');
+      return { ok: true };
+    } catch (err) { log('update gagal ' + err.message); return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('upd:apply', () => {
+    if (!readyZip || !fs.existsSync(readyZip)) return { ok: false, error: 'pembaruan belum diunduh' };
+    const dir = path.dirname(process.execPath), ps = path.join(os.tmpdir(), 'aphodius-update.ps1');
+    try {
       fs.writeFileSync(ps, [
         'param($P,$Zip,$Dir,$Exe)',
         'Wait-Process -Id $P -ErrorAction SilentlyContinue',
@@ -208,10 +216,11 @@ app.whenReady().then(() => {
         '$src = Join-Path $t "Aphodius"',
         'robocopy $src $Dir /E /XD AphodiusData /R:5 /W:1 | Out-Null',
         'Remove-Item $Zip -Force -ErrorAction SilentlyContinue',
+        'Remove-Item $t -Recurse -Force -ErrorAction SilentlyContinue',
         'Start-Process -FilePath $Exe',
       ].join('\r\n'));
-      spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps, String(process.pid), zip, dir, process.execPath], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-      log('update dimulai'); setTimeout(() => { quitting = true; app.quit(); }, 400);
+      spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps, String(process.pid), readyZip, dir, process.execPath], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      log('update dipasang'); setTimeout(() => { quitting = true; app.quit(); }, 300);
       return { ok: true };
     } catch (err) { log('update gagal ' + err.message); return { ok: false, error: err.message }; }
   });

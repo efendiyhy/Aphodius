@@ -449,15 +449,31 @@ app.whenReady().then(async () => {
     if ((await ev(`Nobar.room && Nobar.room.code`)) !== 'INV234') throw new Error('tidak bergabung: ' + await ev('Nobar.error'));
     await ev(`Nobar.leave(); State.stack=[]; render()`);
   });
-  await step('mode TV & hemat memori menyalakan kelas', async () => {
-    await ev(`App.set('tvMode', true); applyMode()`); if (!(await ev(`document.body.classList.contains('tv')`))) throw new Error('tv');
-    await ev(`App.set('tvMode', false); App.set('saver', true); applyMode()`); if (!(await ev(`document.body.classList.contains('saver')`))) throw new Error('saver');
+  await step('hemat memori menyalakan kelas; Mode TV sudah tidak ada', async () => {
+    await ev(`App.set('saver', true); applyMode()`); if (!(await ev(`document.body.classList.contains('saver')`))) throw new Error('saver');
     await ev(`App.set('saver', false); applyMode()`);
+    if (await ev(`typeof tvNav !== 'undefined' || 'tvMode' in App`)) throw new Error('sisa Mode TV');
+  });
+  await step('foto profil: tampil di avatar, hanya data: gambar, bisa dihapus', async () => {
+    const px = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+    await ev(`App.set('photo', ${JSON.stringify(px)}); State.stack=[]; State.tab='profile'; render()`); await wait(300);
+    if (!(await ev(`!!document.querySelector('.avbtn .avatar img')`))) throw new Error('foto tidak tampil di profil');
+    if (await ev(`!!avatar('x', 20, 'https://evil.example/a.png').querySelector('img')`)) throw new Error('alamat luar diterima');
+    if (!(await ev(`!!avatar('x', 20, ${JSON.stringify(px)}).querySelector('img')`))) throw new Error('data: ditolak');
+    await ev(`App.set('photo', ''); render()`);
+    if (await ev(`!!document.querySelector('.avbtn .avatar img')`)) throw new Error('foto tidak terhapus');
+  });
+  await step('banner pembaruan: tombol sesuai keadaan', async () => {
+    await ev(`State.tab='home'; State.stack=[]; State.canUpdate=true; Update.ready=null; State.update={version:'9.9.9',url:'u',page:'p'}; render()`); await wait(300);
+    let t = await ev(`document.querySelector('.banner.up').innerText`); if (t.indexOf('PERBARUI SEKARANG') < 0) throw new Error('tombol: ' + t);
+    await ev(`Update.ready=State.update; render()`); await wait(200);
+    t = await ev(`document.querySelector('.banner.up').innerText`); if (t.indexOf('sudah diunduh') < 0) throw new Error('siap: ' + t);
+    await ev(`Update.ready=null; State.update=null; render()`);
   });
   await step('profil: bagian Windows, antrean & unduhan, pembaruan', async () => {
     await ev(`State.stack=[]; State.tab='profile'; render()`); await wait(400);
     const t = await ev(`document.body.innerText`);
-    for (const w of ['Tetap di baki', 'Mode TV', 'Hemat memori', 'Bersihkan cache', 'Antrean & Unduhan']) if (t.indexOf(w) < 0) throw new Error('hilang: ' + w);
+    for (const w of ['Tetap di baki', 'Hemat memori', 'Bersihkan cache', 'Antrean & Unduhan']) if (t.indexOf(w) < 0) throw new Error('hilang: ' + w);
   });
   await step('beranda baru: hero, rail, rating, lihat semua (cek akhir)', async () => {
     await ev(`State.stack=[]; State.tab='home'; render()`); await wait(500);
