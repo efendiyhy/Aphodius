@@ -72,8 +72,16 @@ var Fb = {
   },
   async req(method, path, body, headers, query) {
     var t = await this.token(); var base = await this.db();
-    return this.call(method, base + '/' + path + '.json?auth=' + t + (query || ''), body, headers);
+    var r = await this.call(method, base + '/' + path + '.json?auth=' + t + (query || ''), body, headers);
+    // 401 karena token kedaluwarsa/rusak (bukan aturan database): masuk ulang sekali lalu coba lagi
+    if (r.code === 401 && /token|expired|credential/i.test(r.text) && !/permission denied/i.test(r.text)) {
+      this.idToken = ''; this.exp = 0; t = await this.token();
+      r = await this.call(method, base + '/' + path + '.json?auth=' + t + (query || ''), body, headers);
+    }
+    return r;
   },
+  /** Teks galat Firebase yang ringkas, untuk ditampilkan: "Permission denied", "Auth token is expired", dst. */
+  why: function (r) { try { return String(JSON.parse(r.text).error || '').slice(0, 80); } catch (e) { return String(r.text || '').slice(0, 80); } },
 };
 
 function NobarRoom(code, nick, onEnd) {
@@ -140,7 +148,7 @@ NobarRoom.prototype = {
     var r = await Fb.req('PUT', 'rooms/' + this.code + '/members/' + this.me, this.memberBody());
     var t1 = Date.now();
     if (r.code === 200) { var sv = Number(JSON.parse(r.text).seen || 0); if (sv > 0) this.offset = sv - (t0 + t1) / 2; this.joined = true; return null; }
-    return r.code === 401 || r.code === 403 ? 'Tidak bisa masuk ruangan (periksa aturan database)' : 'Gagal bergabung (kode ' + r.code + ')';
+    return r.code === 401 || r.code === 403 ? 'Tidak bisa masuk ruangan: ' + (Fb.why(r) || 'akses ditolak') + ' (kode ' + r.code + '). Periksa aturan database Firebase dan login anonim.' : 'Gagal bergabung (kode ' + r.code + ')';
   },
   start: function () {
     var self = this;
