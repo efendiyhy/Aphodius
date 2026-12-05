@@ -64,5 +64,6 @@ object Ic {
     val Next by lazy { stroke("next", "M5 4l10 8-10 8zM19 5v14") }
     val External by lazy { stroke("external", "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6") }
     val Sun by lazy { stroke("sun", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5") }
+    val More by lazy { filled("more", "M4.5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM19.5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z") }
     val Refresh by lazy { stroke("refresh", "M20 12a8 8 0 1 1-3-6.2M20 3v5h-5") }
 }

@@ -43,6 +43,9 @@ val THEMES = linkedMapOf(
     "bioskop" to Pal("Bioskop (merah)", Color(0xFFB20710), Color(0xFFE50914), Color(0xFF000000), Color(0xFF141414), Color(0xFF232323), Color(0xFF333333), Color(0xFFB3B3B3), Color(0xFF8C8C8C), Color(0xFFFFFFFF), Color(0xFFF5C518)),
     "malam" to Pal("Malam (ungu)", Color(0xFF6D28D9), Color(0xFFA78BFA), Color(0xFF0B0716), Color(0xFF160F26), Color(0xFF221838), Color(0xFF33264F), Color(0xFFC4B5E0), Color(0xFF9D8DBD), Color(0xFF12062B), Color(0xFFF2A33A)),
     "emas" to Pal("Emas", Color(0xFFB7791F), Color(0xFFF2B84B), Color(0xFF0E0B06), Color(0xFF1A150C), Color(0xFF272013), Color(0xFF3A301C), Color(0xFFD9C9A8), Color(0xFFB3A27F), Color(0xFF1A1205), Color(0xFFF2A33A)),
+    "senja" to Pal("Senja (oranye)", Color(0xFFC2410C), Color(0xFFFB923C), Color(0xFF120804), Color(0xFF1E120A), Color(0xFF2B1A0F), Color(0xFF402816), Color(0xFFE5C7B0), Color(0xFFBFA088), Color(0xFF1A0A02), Color(0xFFFACC15)),
+    "mawar" to Pal("Mawar (merah muda)", Color(0xFFBE185D), Color(0xFFF472B6), Color(0xFF14060E), Color(0xFF220D18), Color(0xFF301423), Color(0xFF47213A), Color(0xFFE8C3D6), Color(0xFFBF98AC), Color(0xFF200514), Color(0xFFF2A33A)),
+    "amoled" to Pal("Amoled (hitam)", Color(0xFF3F3F46), Color(0xFFE4E4E7), Color(0xFF000000), Color(0xFF0A0A0A), Color(0xFF18181B), Color(0xFF27272A), Color(0xFFA1A1AA), Color(0xFF71717A), Color(0xFF09090B), Color(0xFFF2A33A)),
     "hutan" to Pal("Hutan (hijau)", Color(0xFF0F7A55), Color(0xFF2FD08A), Color(0xFF04110C), Color(0xFF0B1D16), Color(0xFF132B21), Color(0xFF1F3E31), Color(0xFFA8CFBF), Color(0xFF86B3A0), Color(0xFF03140D), Color(0xFFF2A33A)),
 )
 

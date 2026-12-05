@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -234,24 +235,24 @@ fun SplashScreen() {
 /* ---------------- Navigasi bawah ---------------- */
 @Composable
 fun BottomNav(tab: Tab, extra: Boolean, onTab: (Tab) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(C.Surface)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(C.Outline))
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+    val pill = RoundedCornerShape(32.dp)
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(64.dp).clip(pill).background(C.Surface.copy(alpha = .96f)).border(1.dp, C.Outline, pill).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Tab.values().filter { if (extra) it != Tab.MyList else it != Tab.Extra }.forEach { t ->
                 val on = t == tab
                 Column(
-                    Modifier.weight(1f).fillMaxHeight().clickable { onTab(t) },
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(26.dp)).clickable { onTab(t) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
                     Box(
-                        Modifier.width(56.dp).height(30.dp).clip(RoundedCornerShape(15.dp))
-                            .background(if (on) C.Aqua.copy(alpha = .16f) else Color.Transparent),
+                        Modifier.width(56.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) C.Aqua.copy(alpha = .18f) else Color.Transparent),
                         contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(t.icon, t.label, tint = if (on) C.Aqua else C.Muted, modifier = Modifier.size(22.dp))
-                    }
+                    ) { Icon(t.icon, t.label, tint = if (on) C.Aqua else C.Muted, modifier = Modifier.size(22.dp)) }
                     Spacer(Modifier.height(2.dp))
-                    Text(t.label, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) C.Aqua else C.Muted)
+                    Text(t.label, fontSize = 11.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) C.Aqua else C.Muted)
                 }
             }
         }
@@ -262,9 +263,9 @@ fun BottomNav(tab: Tab, extra: Boolean, onTab: (Tab) -> Unit) {
 @Composable
 fun SectionTitle(text: String) {
     Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(7.dp).rotate(45f).background(C.Aqua))
+        Box(Modifier.size(width = 4.dp, height = 18.dp).clip(RoundedCornerShape(2.dp)).background(C.Aqua))
         Spacer(Modifier.width(10.dp))
-        Text(text, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text(text, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
     }
 }
 
@@ -354,6 +355,66 @@ fun EmptyState(s: AppState, text: String) {
 }
 
 /* ---------------- BERANDA ---------------- */
+/** Bilah atas ringkas: logo, cari, teman (Nobar + Pesan dalam satu menu), profil. Refresh = tarik ke bawah. */
+@Composable
+private fun HomeTopBar(s: AppState, glass: Boolean, onSearch: () -> Unit, onProfile: () -> Unit, onInbox: () -> Unit, onNobar: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        BeetleMark(30.dp)
+        Spacer(Modifier.width(10.dp))
+        Wordmark(12.dp)
+        Spacer(Modifier.weight(1f))
+        IconBtn(Ic.Search, "Cari", onSearch, glass = glass)
+        Spacer(Modifier.width(4.dp))
+        Box {
+            IconBtn(Ic.People, "Teman", { menu = true }, glass = glass)
+            if (s.friends.badge > 0) Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp).size(11.dp).clip(CircleShape).background(Color(0xFFFF4D4D)))
+            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(C.Surface)) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Nobar", color = Color.White) }, onClick = { menu = false; onNobar() })
+                androidx.compose.material3.DropdownMenuItem(text = { Text(if (s.friends.badge > 0) "Pesan (${s.friends.badge})" else "Pesan", color = Color.White) }, onClick = { menu = false; onInbox() })
+            }
+        }
+        Spacer(Modifier.width(4.dp))
+        Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Buka profil") { onProfile() }, contentAlignment = Alignment.Center) { Avatar(s.nickname, 38) }
+    }
+}
+
+/** Sorotan layar penuh: geser untuk film lain (otomatis berganti tiap 6 detik). Bilah atas menumpang di atas gambar. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HomeHero(films: List<Film>, s: AppState, land: Boolean, onOpen: (Film) -> Unit, onPlay: (Film) -> Unit, bar: @Composable () -> Unit) {
+    val pager = androidx.compose.foundation.pager.rememberPagerState { films.size }
+    if (films.size > 1) LaunchedEffect(films.size) {
+        while (true) { kotlinx.coroutines.delay(6000); if (!pager.isScrollInProgress) pager.animateScrollToPage((pager.currentPage + 1) % films.size) }
+    }
+    Box(Modifier.fillMaxWidth().height(if (land) 360.dp else 560.dp)) {
+        androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize()) { i ->
+            val f = films[i]
+            Box(Modifier.fillMaxSize().clickable { onOpen(f) }) {
+                Poster(f, Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to C.Navy)))
+                Column(Modifier.align(Alignment.BottomCenter).padding(start = 22.dp, end = 22.dp, bottom = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(f.name, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text(meta(f), color = C.Muted, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AButton("PUTAR", Ic.PlayFill, true, Modifier.width(150.dp)) { onPlay(f) }
+                        AButton(if (f.id in s.favs) "DI DAFTARKU" else "DAFTARKU", if (f.id in s.favs) Ic.Check else Ic.Plus, false, Modifier.width(150.dp)) { s.toggleFav(f.id) }
+                    }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(130.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .62f), Color.Transparent))))
+        Box(Modifier.align(Alignment.TopCenter)) { bar() }
+        if (films.size > 1) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            repeat(films.size) { i ->
+                val on = pager.currentPage == i
+                Box(Modifier.height(6.dp).width(if (on) 18.dp else 6.dp).clip(CircleShape).background(if (on) C.Aqua else Color.White.copy(alpha = .35f)))
+            }
+        }
+    }
+}
+
+
 @Composable
 fun HomeScreen(s: AppState, onOpen: (Film) -> Unit, onPlay: (Film) -> Unit, onSearch: () -> Unit, onProfile: () -> Unit, onInbox: () -> Unit = {}, onNobar: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
@@ -370,37 +431,14 @@ fun HomeScreen(s: AppState, onOpen: (Film) -> Unit, onPlay: (Film) -> Unit, onSe
     LaunchedEffect(s.refreshNote) { if (s.refreshNote.isNotEmpty()) { kotlinx.coroutines.delay(3000); s.refreshNote = "" } }
     Box(Modifier.fillMaxSize().nestedScroll(pullConn)) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+        val heroes = s.films.filter { it.recommended }.ifEmpty { s.films }.take(5)
+        val showHero = heroes.isNotEmpty() && genre == null
         item {
-            Row(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                BeetleMark(32.dp)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Wordmark(13.dp)
-                }
-                IconBtn(Ic.Refresh, "Muat ulang", { scope.launch { s.refresh() } }, tint = if (s.refreshing) C.Aqua else Color.White)
-                Spacer(Modifier.width(8.dp))
-                IconBtn(Ic.People, "Nobar", onNobar)
-                Spacer(Modifier.width(8.dp))
-                Box {
-                    IconBtn(Ic.Mail, "Inbox", onInbox)
-                    if (s.friends.badge > 0) Text(if (s.friends.badge > 9) "9+" else s.friends.badge.toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black,
-                        modifier = Modifier.align(Alignment.TopEnd).clip(CircleShape).background(Color(0xFFFF4D4D)).padding(horizontal = 5.dp, vertical = 1.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                IconBtn(Ic.Search, "Cari", onSearch)
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Buka profil") { onProfile() }, contentAlignment = Alignment.Center) { Avatar(s.nickname, 40) }
-            }
-        }
-        if (s.nickname.isNotBlank()) item {
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 14.dp)) {
-                Text("Halo,", color = Color(0xFFB4C7D9), fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                Text(s.nickname, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black, lineHeight = 34.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Mau nonton apa hari ini?", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
-            }
+            val bar: @Composable () -> Unit = { HomeTopBar(s, showHero, onSearch, onProfile, onInbox, onNobar) }
+            if (showHero) HomeHero(heroes, s, land, onOpen, onPlay, bar) else bar()
         }
         if (used.isNotEmpty()) item {
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(Modifier.padding(top = if (showHero) 6.dp else 4.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { Chip("Semua", genre == null) { picked = null } }
                 items(used) { g -> Chip(g, genre == g) { picked = g } }
             }
@@ -416,31 +454,6 @@ fun HomeScreen(s: AppState, onOpen: (Film) -> Unit, onPlay: (Film) -> Unit, onSe
                 }
             }
         } else {
-            val hero = s.films.firstOrNull { it.recommended } ?: s.films.first()
-            item {
-                val h = if (land) 280.dp else 460.dp
-                Box(Modifier.padding(top = 16.dp, start = 16.dp, end = 16.dp).fillMaxWidth().height(h).clip(RoundedCornerShape(24.dp)).clickable { onOpen(hero) }) {
-                    Poster(hero, Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to C.Navy.copy(alpha = .96f))))
-                    Row(
-                        Modifier.align(Alignment.TopStart).padding(14.dp).clip(RoundedCornerShape(50))
-                            .background(Color.Black.copy(alpha = .45f)).padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(6.dp).rotate(45f).background(C.Gold))
-                        Spacer(Modifier.width(8.dp))
-                        Text("SOROTAN", color = C.Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                    }
-                    Column(Modifier.align(Alignment.BottomStart).padding(18.dp)) {
-                        Text(hero.name, fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(meta(hero), color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AButton("PUTAR", Ic.PlayFill, true, Modifier.weight(1f)) { onPlay(hero) }
-                            AButton(if (hero.id in s.favs) "DI DAFTARKU" else "DAFTARKU", if (hero.id in s.favs) Ic.Check else Ic.Plus, false, Modifier.weight(1f)) { s.toggleFav(hero.id) }
-                        }
-                    }
-                }
-            }
             val cont = s.films.filter { it.id !in s.hiddenCont && (s.lastProg(it)?.frac ?: 0f) in 0.02f..0.95f }.sortedByDescending { s.lastProg(it)?.ts ?: 0L }
             if (cont.isNotEmpty()) {
                 item { SectionTitle("Lanjutkan Menonton") }
@@ -654,81 +667,124 @@ fun MyListScreen(s: AppState, onOpen: (Film) -> Unit) {
 
 /* ---------------- DETAIL ---------------- */
 @Composable
+private fun Stat(icon: ImageVector?, text: String, tint: Color = C.Muted) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) { Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)) }
+        Text(text, fontSize = 13.sp, color = Color.White.copy(alpha = .85f), fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
 fun DetailScreen(f: Film, s: AppState, onBack: () -> Unit, onPlay: () -> Unit, onPlayEp: (Int) -> Unit = {}, onNobar: () -> Unit = {}) {
-    val ctx = LocalContext.current
     val fav = f.id in s.favs
     val prog = s.lastProg(f)
     val resume = prog != null && prog.frac in 0.02f..0.95f
-    val wide = LocalConfiguration.current.screenWidthDp >= 720
+    val finished = !f.isSeries && prog != null && prog.frac >= 0.95f
+    val cfg = LocalConfiguration.current
+    val wide = cfg.screenWidthDp >= 720
+    val heroH = (cfg.screenHeightDp * 0.6f).coerceIn(420f, 620f).dp
+    var menu by remember { mutableStateOf(false) }
+    var moreSyn by remember { mutableStateOf(false) }
+    val center = Alignment.CenterHorizontally
+    val subline = listOfNotNull(f.year?.toString(), f.country.takeIf { it.isNotBlank() }, f.genres.take(3).takeIf { it.isNotEmpty() }?.joinToString(", ")).joinToString("  ·  ")
+
     val heroBox: @Composable (Modifier) -> Unit = { m ->
-        Box(m, contentAlignment = Alignment.Center) {
+        Box(m) {
             Poster(f, Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .45f), Color.Transparent, C.Navy))))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .5f), 0.22f to Color.Transparent, 0.5f to Color.Transparent, 1f to C.Navy)))
             Row(Modifier.align(Alignment.TopCenter).statusBarsPadding().fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 IconBtn(Ic.Back, "Kembali", onBack, glass = true)
+                Box {
+                    IconBtn(Ic.More, "Menu", { menu = true }, glass = true)
+                    androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(C.Surface)) {
+                        if (!f.isExtra) androidx.compose.material3.DropdownMenuItem(text = { Text(if (fav) "Hapus dari Daftarku" else "Tambah ke Daftarku", color = Color.White) }, onClick = { menu = false; s.toggleFav(f.id) })
+                        if (!f.isSeries) androidx.compose.material3.DropdownMenuItem(text = { Text("Nobar bareng teman", color = Color.White) }, onClick = { menu = false; onNobar() })
+                    }
+                }
             }
-            Box(Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)).border(2.dp, Color.White, CircleShape).clickable { onPlay() }, contentAlignment = Alignment.Center) {
+            if (wide) Box(Modifier.align(Alignment.Center).size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)).border(2.dp, Color.White, CircleShape).clickable { onPlay() }, contentAlignment = Alignment.Center) {
                 Icon(Ic.PlayFill, "Putar", tint = Color.White, modifier = Modifier.size(28.dp))
+            } else Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp), horizontalAlignment = center) {
+                Text(f.name, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Black, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (subline.isNotBlank()) Text(subline, color = C.Muted, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
             }
         }
     }
     val contentBox: @Composable () -> Unit = {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Text(f.name, fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.Black)
-            Text(
-                listOfNotNull(f.kind, f.year?.toString(), f.country.takeIf { it.isNotBlank() }, f.rating.takeIf { it > 0 }?.let { "★ %.1f".format(it) }).joinToString(" • "),
-                color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
-            )
-            if (f.genres.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    f.genres.forEach { g ->
-                        Text(g, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = C.Muted, modifier = Modifier.clip(RoundedCornerShape(50)).background(C.SurfaceHigh).padding(horizontal = 12.dp, vertical = 6.dp))
-                    }
-                }
+        Column(Modifier.padding(horizontal = 20.dp), horizontalAlignment = if (wide) Alignment.Start else center) {
+            if (wide) {
+                Text(f.name, fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.Black)
+                if (subline.isNotBlank()) Text(subline, color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+            Spacer(Modifier.height(if (wide) 16.dp else 18.dp))
+            // tombol utama berbentuk pil, di tengah
+            Row(
+                Modifier.widthIn(min = 220.dp).height(54.dp).clip(RoundedCornerShape(27.dp)).background(if (finished) Color.White.copy(alpha = .16f) else C.Aqua)
+                    .clickable(onClickLabel = "Putar") { onPlay() }.padding(horizontal = 28.dp),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val fg = if (finished) Color.White else C.OnAqua
+                Icon(if (finished) Ic.Refresh else Ic.PlayFill, null, tint = fg, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(if (finished) "Putar lagi" else if (resume) "Lanjutkan ${fmtTime(prog!!.pos)}" else "Putar", color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+            if (finished) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ic.Check, null, tint = C.Aqua, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
+                Text("Sudah ditonton", color = C.Muted, fontSize = 13.sp)
+            }
+            if (resume) Box(Modifier.padding(top = 12.dp).width(220.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(C.SurfaceHigh)) {
+                Box(Modifier.fillMaxWidth(prog!!.frac).fillMaxHeight().background(C.Aqua))
             }
             if (f.synopsis.isNotBlank()) {
-                Spacer(Modifier.height(18.dp))
-                Text("Sinopsis", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text(f.synopsis, color = Color(0xFFD0DCE8), fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 4.dp))
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    f.synopsis, color = Color.White.copy(alpha = .88f), fontSize = 15.sp, lineHeight = 22.sp,
+                    maxLines = if (moreSyn) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                    textAlign = if (wide) androidx.compose.ui.text.style.TextAlign.Start else androidx.compose.ui.text.style.TextAlign.Start,
+                    modifier = Modifier.fillMaxWidth().animateContentSize(),
+                )
+                if (f.synopsis.length > 120) Text(
+                    if (moreSyn) "sembunyikan" else "selengkapnya", color = C.Aqua, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.End).clickable { moreSyn = !moreSyn }.padding(vertical = 6.dp),
+                )
+            }
+            // baris info ringkas seperti di contoh
+            Row(Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (f.rating > 0) Stat(Ic.Star, "%.1f".format(f.rating), C.Gold)
+                Stat(if (f.isSeries) Ic.Eps else Ic.Play, if (f.isSeries) "${f.episodes.size} episode" else "Film")
+                f.year?.let { Stat(null, it.toString()) }
+                if (f.country.isNotBlank()) Stat(null, f.country)
+            }
+            if (f.genres.isNotEmpty()) Row(Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                f.genres.forEach { g -> Text(g, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = C.Muted, modifier = Modifier.clip(RoundedCornerShape(50)).background(C.SurfaceHigh).padding(horizontal = 12.dp, vertical = 6.dp)) }
             }
             Spacer(Modifier.height(20.dp))
-            val finished = !f.isSeries && prog != null && prog.frac >= 0.95f
-            if (finished) Text("Sudah selesai ditonton", color = C.Aqua, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 6.dp))
-            AButton(if (finished) "MULAI DARI AWAL" else if (resume) "LANJUTKAN ${fmtTime(prog!!.pos)}" else "PUTAR", if (finished) Ic.Refresh else Ic.PlayFill, true, Modifier.fillMaxWidth()) { onPlay() }
-            if (resume) {
-                Spacer(Modifier.height(10.dp))
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(C.SurfaceHigh)) {
-                    Box(Modifier.fillMaxWidth(prog!!.frac).fillMaxHeight().background(C.Aqua))
-                }
-            }
-            Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!f.isExtra) ActionTile(if (fav) Ic.Check else Ic.Plus, if (fav) "Di Daftarku" else "Daftarku", Modifier.weight(1f)) { s.toggleFav(f.id) }
                 if (!f.isSeries) ActionTile(Ic.People, "Nobar", Modifier.weight(1f)) { onNobar() }
             }
             if (f.isSeries && f.episodes.isNotEmpty()) {
-                SectionTitle("Episode (${f.episodes.size})")
-                f.episodes.forEachIndexed { i, e ->
-                    val ep = s.progress[s.epFilm(f, i).id]
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(C.Surface).clickable { onPlayEp(i) }.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("${e.n}", fontSize = 18.sp, fontWeight = FontWeight.Black, color = C.Aqua, modifier = Modifier.width(34.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(e.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (ep != null && ep.frac > 0.02f) {
-                                Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(C.SurfaceHigh)) {
+                Column(Modifier.fillMaxWidth()) {
+                    SectionTitle("Episode (${f.episodes.size})")
+                    f.episodes.forEachIndexed { i, e ->
+                        val ep = s.progress[s.epFilm(f, i).id]
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(C.Surface).clickable { onPlayEp(i) }.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("${e.n}", fontSize = 18.sp, fontWeight = FontWeight.Black, color = C.Aqua, modifier = Modifier.width(34.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(e.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (ep != null && ep.frac > 0.02f) Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(C.SurfaceHigh)) {
                                     Box(Modifier.fillMaxWidth(ep.frac).fillMaxHeight().background(C.Aqua))
                                 }
                             }
+                            Icon(Ic.PlayFill, "Putar", tint = C.Aqua, modifier = Modifier.size(22.dp))
                         }
-                        Icon(Ic.PlayFill, "Putar", tint = C.Aqua, modifier = Modifier.size(22.dp))
                     }
                 }
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(32.dp))
         }
     }
     if (wide) {
@@ -738,7 +794,7 @@ fun DetailScreen(f: Film, s: AppState, onBack: () -> Unit, onPlay: () -> Unit, o
         }
     } else {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            heroBox(Modifier.fillMaxWidth().height(360.dp))
+            heroBox(Modifier.fillMaxWidth().height(heroH))
             contentBox()
         }
     }
@@ -964,8 +1020,21 @@ fun ProfileScreen(s: AppState, onBack: () -> Unit, onHistory: () -> Unit = {}, o
         }
 
         SettingHeader("Tema")
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            THEMES.forEach { (k, p) -> Chip(p.name, s.theme == k) { s.setThemePref(k) } }
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            THEMES.forEach { (k, p) ->
+                val on = s.theme == k
+                val sh = RoundedCornerShape(16.dp)
+                Column(
+                    Modifier.width(96.dp).clip(sh).background(p.surface).border(if (on) 2.dp else 1.dp, if (on) p.aqua else p.outline, sh)
+                        .clickable(onClickLabel = "Pakai tema " + p.name) { s.setThemePref(k) }.padding(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(10.dp)).background(Brush.horizontalGradient(listOf(p.ocean, p.aqua))), contentAlignment = Alignment.Center) {
+                        if (on) Icon(Ic.Check, "Aktif", tint = p.onAqua, modifier = Modifier.size(22.dp))
+                    }
+                    Text(p.name.substringBefore(" ("), fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = Color.White, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
         }
 
         SettingHeader("Suara")
