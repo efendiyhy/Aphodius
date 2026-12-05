@@ -99,7 +99,8 @@ const SAMPLE = JSON.stringify({ genres: ['Aksi', 'Drama', '21+', 'Extraordinary'
   console.log(n + ' uji lulus'); 
   await t('top10 & karena kamu menonton', () => {
     run(`App.pinHash=""; App.adults=false; App.extra=false; App.apply(${JSON.stringify(SAMPLE)}); App.progress={ b: { pos: 50, dur: 100, ts: 9 } };`);
-    assert.strictEqual(run('App.top10(App.films)[0].id'), 'a');
+    assert.strictEqual(run('App.top10(App.films).map(f=>f.id).join()'), run('App.top10(App.films).map(f=>f.id).join()'), 'urutan sama sepanjang hari');
+    assert.ok(run('(function(){var t=App.top10(App.films),i=t.findIndex(f=>(f.rating||0)<7);return i<0||t.slice(i).every(f=>(f.rating||0)<7)})()'), 'rating bagus di depan');
     assert.strictEqual(run('JSON.stringify(App.becauseWatched(App.films).list.map(f=>f.id))'), '["a","s"]');
     run('App.progress={ s: { pos: 1, dur: 100, ts: 9 } }');
     assert.strictEqual(run('App.becauseWatched([App.films.find(f=>f.id==="s")])'), null, 'tanpa judul sejenis -> tidak tampil');

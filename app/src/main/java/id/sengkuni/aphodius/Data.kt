@@ -380,11 +380,11 @@ class AppState(ctx: Context) {
     fun updateMobileQuality(v: Int) { mobileQuality = v; store.mobileQuality = v }
     fun markHintSeen() { hintSeen = true; store.hintSeen = true }
 
-    /** Top 10: populer dulu, lalu rekomendasi, rating, dan seberapa baru (tanpa data penonton dari server). */
+    /** Top 10: film berating bagus (7,0 ke atas), diacak per hari (urutan sama sepanjang hari). Kurang dari 10 -> dilengkapi yang ratingnya tertinggi. */
     fun top10(list: List<Film>): List<Film> {
-        val now = System.currentTimeMillis()
-        fun sc(f: Film) = (if (f.popular) 3.0 else 0.0) + (if (f.recommended) 1.5 else 0.0) + f.rating / 5 + maxOf(0.0, 1 - (now - f.added) / (45 * 86_400_000.0))
-        return list.sortedByDescending { sc(it) }.take(10)
+        val day = (System.currentTimeMillis() + java.util.TimeZone.getDefault().rawOffset) / 86_400_000L
+        val (good, rest) = list.partition { it.rating >= 7.0 }
+        return (good.sortedBy { it.id }.shuffled(java.util.Random(day)) + rest.sortedByDescending { it.rating }).take(10)
     }
 
     /** "Karena kamu menonton X": judul terakhir yang ditonton + judul lain bergenre sama yang belum ditonton. */

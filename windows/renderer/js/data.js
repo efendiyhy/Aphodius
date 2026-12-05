@@ -195,10 +195,14 @@ var App = {
     return all.slice(idx + 1).find(function (x) { return !isSeries(x); }) || pool[0];
   },
 
-  /** Top 10: populer dulu, lalu rekomendasi, rating, dan seberapa baru (tanpa data penonton dari server). */
+  /** Top 10: film berating bagus (7,0 ke atas), diacak per hari (urutan sama sepanjang hari). Kurang dari 10 -> dilengkapi yang ratingnya tertinggi. */
   top10: function (films) {
-    var now = Date.now(), sc = function (f) { return (f.popular ? 3 : 0) + (f.recommended ? 1.5 : 0) + (f.rating || 0) / 5 + Math.max(0, 1 - (now - (f.added || 0)) / (45 * 86400000)); };
-    return films.slice().sort(function (a, b) { return sc(b) - sc(a); }).slice(0, 10);
+    var seed = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000) >>> 0;
+    var rnd = function () { seed = (seed + 0x6D2B79F5) >>> 0; var t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    var good = films.filter(function (f) { return (f.rating || 0) >= 7; }).sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+    for (var i = good.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)), t = good[i]; good[i] = good[j]; good[j] = t; }
+    var rest = films.filter(function (f) { return (f.rating || 0) < 7; }).sort(function (a, b) { return (b.rating || 0) - (a.rating || 0); });
+    return good.concat(rest).slice(0, 10);
   },
   /** Baris "Karena kamu menonton X": judul terakhir yang ditonton, lalu judul lain dengan genre sama yang belum ditonton. */
   becauseWatched: function (films) {
