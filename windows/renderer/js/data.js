@@ -248,17 +248,24 @@ function applyTheme() {
 
 /* Cek pembaruan lewat rilis GitHub */
 var Update = {
-  ready: null, busy: false, err: '',
-  /** Unduh di latar belakang; setelah selesai Update.ready terisi dan pasang berikutnya instan. */
+  ready: null, busy: false, err: '', job: null,
+  /** Unduh di latar belakang; setelah selesai Update.ready terisi dan pasang berikutnya instan.
+      Bila unduhan sudah berjalan, pemanggil berikutnya ikut menunggu unduhan yang sama (dan ikut melihat persennya). */
   async prepare(u, onProg) {
-    if (this.busy || this.ready) return !!this.ready;
-    this.busy = true; this.err = '';
+    if (this.ready) return true;
     var off = aph.onUpd(function (p) { if (onProg) onProg(p); });
-    try { var r = await aph.updPrepare(u.url); if (r.ok) this.ready = u; else this.err = r.error || 'gagal'; }
-    finally { off(); this.busy = false; }
+    try {
+      if (!this.job) {
+        var self = this; this.busy = true; this.err = '';
+        this.job = aph.updPrepare(u.url).then(function (r) { if (r && r.ok) self.ready = u; else self.err = (r && r.error) || 'tidak diketahui'; })
+          .catch(function (e) { self.err = (e && e.message) || 'tidak diketahui'; })
+          .then(function () { self.busy = false; self.job = null; });
+      }
+      await this.job;
+    } finally { off(); }
     return !!this.ready;
   },
-  async install() { var r = await aph.updApply(); if (!r.ok) this.err = r.error || 'gagal'; return r.ok; },
+  async install() { var r = await aph.updApply(); if (!r.ok) this.err = r.error || 'tidak diketahui'; return r.ok; },
 
   API: 'https://api.github.com/repos/efendiyhy/Aphodius/releases/latest',
   cmp: function (a, b) {

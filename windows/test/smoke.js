@@ -463,6 +463,13 @@ app.whenReady().then(async () => {
     await ev(`App.set('photo', ''); render()`);
     if (await ev(`!!document.querySelector('.avbtn .avatar img')`)) throw new Error('foto tidak terhapus');
   });
+  await step('pembaruan: klik saat unduhan latar berjalan menunggu, bukan gagal kosong', async () => {
+    const r = await ev(`(async function(){ var u = {version:'9.9.9', url:'u'}; Update.ready = null; Update.err = '';
+      Update.job = new Promise(function(res){ setTimeout(function(){ Update.ready = u; Update.job = null; res(); }, 50); });
+      var a = Update.prepare(u), b = Update.prepare(u);
+      var out = [await a, await b, Update.err]; Update.ready = null; return JSON.stringify(out); })()`);
+    if (r !== '[true,true,""]') throw new Error(r);
+  });
   await step('banner pembaruan: tombol sesuai keadaan', async () => {
     await ev(`State.tab='home'; State.stack=[]; State.canUpdate=true; Update.ready=null; State.update={version:'9.9.9',url:'u',page:'p'}; render()`); await wait(300);
     let t = await ev(`document.querySelector('.banner.up').innerText`); if (t.indexOf('PERBARUI SEKARANG') < 0) throw new Error('tombol: ' + t);
