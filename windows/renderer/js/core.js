@@ -11,7 +11,7 @@ function h(tag, attrs) {
     if (k === 'class') el.className = v;
     else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
     else if (k === 'style') el.setAttribute('style', v);
-    else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k.slice(0, 2) === 'on') { el.addEventListener(k.slice(2).toLowerCase(), v); if (k === 'onclick') el.setAttribute('data-act', ''); } // data-act: penanda bisa diklik (navigasi remote di versi Android)
     else if (k === 'html') el.innerHTML = v;
     else if (v === true) el.setAttribute(k, '');
     else el.setAttribute(k, v);

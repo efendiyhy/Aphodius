@@ -39,7 +39,7 @@ object Updater {
             val assets = o.optJSONArray("assets") ?: return@withContext null
             for (i in 0 until assets.length()) {
                 val a = assets.getJSONObject(i)
-                if (a.optString("name").endsWith(".apk")) {
+                if (a.optString("name").endsWith(".apk") && !a.optString("name").contains("-HD-")) { // APK HD = aplikasi tablet/TV terpisah
                     return@withContext UpdateInfo(
                         version = tag,
                         notes = o.optString("body", "").trim(),

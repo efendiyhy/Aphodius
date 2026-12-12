@@ -544,12 +544,13 @@ function profileScreen(state) {
   set.append(h('div', { class: 'line', style: { display: 'block' } }, 'Equalizer', h('small', {}, 'Pilih preset suara'), eqRow));
   page.append(set);
   /* Windows: sistem */
-  var win = h('div', { class: 'panel' }, h('h4', {}, 'Windows'));
-  win.append(h('div', { class: 'line' }, h('div', { class: 'grow' }, 'Tetap di baki saat ditutup', h('small', {}, 'Tombol X menyembunyikan jendela; film dan suara tetap jalan. Keluar lewat ikon baki.')),
+  var android = !!window.AphNative; // versi tablet/TV: tanpa baki & pendaftaran link Windows
+  var win = h('div', { class: 'panel' }, h('h4', {}, android ? 'Sistem' : 'Windows'));
+  if (!android) win.append(h('div', { class: 'line' }, h('div', { class: 'grow' }, 'Tetap di baki saat ditutup', h('small', {}, 'Tombol X menyembunyikan jendela; film dan suara tetap jalan. Keluar lewat ikon baki.')),
     toggle(App.trayClose, function (on) { App.set('trayClose', on); aph.setCfg({ trayClose: on }); })));
   win.append(h('div', { class: 'line' }, h('div', { class: 'grow' }, 'Hemat memori', h('small', {}, 'Poster lebih kecil dan cache dibersihkan berkala')),
     toggle(App.saver, function (on) { App.set('saver', on); Thumbs.clear && Thumbs.clear(); applyMode(); })));
-  win.append(h('div', { class: 'line' }, h('div', { class: 'grow' }, 'Buka lewat link undangan', h('small', {}, 'Daftarkan aphodius://join/KODE ke Windows (hanya versi terpasang/portabel di folder yang sama)')),
+  if (!android) win.append(h('div', { class: 'line' }, h('div', { class: 'grow' }, 'Buka lewat link undangan', h('small', {}, 'Daftarkan aphodius://join/KODE ke Windows (hanya versi terpasang/portabel di folder yang sama)')),
     h('div', { class: 'acts' }, chip('Daftarkan', false, async function () { toast((await aph.proto(true)) ? 'Link undangan terdaftar' : 'Tidak bisa mendaftarkan link', 3000); }))));
   var cacheMsg = h('small', {});
   win.append(h('div', { class: 'line' }, h('div', { class: 'grow' }, 'Cache & log', cacheMsg),

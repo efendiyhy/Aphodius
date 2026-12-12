@@ -1,0 +1,126 @@
+'use strict';
+/* Aphodius HD: pengganti preload Electron (window.aph) + navigasi remote TV untuk antarmuka versi PC. */
+(function () {
+  var N = window.AphNative;
+  if (!N) return;
+  var seq = 0, pend = {}, subs = {};
+  window.aphResolve = function (id, v) { var f = pend[id]; delete pend[id]; if (f) f(v); };
+  window.aphEmit = function (ch, d) { (subs[ch] || []).slice().forEach(function (cb) { try { cb(d); } catch (e) {} }); };
+  function call(name, arg) {
+    return new Promise(function (res) { var id = ++seq; pend[id] = res; N.call(name, id, JSON.stringify(arg === undefined ? null : arg)); });
+  }
+  function send(name, arg) { N.call(name, 0, JSON.stringify(arg === undefined ? null : arg)); }
+  function on(ch, cb) { (subs[ch] = subs[ch] || []).push(cb); return function () { subs[ch] = (subs[ch] || []).filter(function (x) { return x !== cb; }); }; }
+  var nothing = function () { return Promise.resolve(null); };
+
+  window.aph = {
+    open: function (u) { return call('open', String(u)); },
+    meta: function () { return call('meta'); },
+    log: function (l) { send('log', String(l)); },
+    readLog: function () { return call('log:read'); }, showLog: nothing,
+    clearCache: function () { return call('cache:clear'); },
+    setState: function (s) { send('state', s || {}); },
+    setCfg: function () {},
+    onCmd: function (cb) { return on('cmd', cb); },
+    proto: function () { return Promise.resolve(false); },
+    inviteReady: function () {},
+    zoom: nothing,
+    fullscreen: nothing,                        // aplikasi sudah layar penuh
+    dlStart: function (id, url) { return call('dl:start', { id: id, url: url }); },
+    dlCancel: function (id) { return call('dl:cancel', id); },
+    dlRemove: function (id) { return call('dl:remove', id); },
+    dlExists: function (id) { return call('dl:exists', id); },
+    dlFolder: nothing,
+    onDl: function (cb) { return on('dl:progress', cb); },
+    updPrepare: function () { return call('upd:prepare'); },
+    updApply: function () { return call('upd:apply'); },
+    onUpd: function (cb) { return on('upd:progress', cb); },
+  };
+
+  /* Tombol Kembali Android: tutup lapisan teratas; false = keluar aplikasi. */
+  window.aphBack = function () {
+    var esc = function () { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); };
+    try {
+      if (document.fullscreenElement) { document.exitFullscreen(); return true; }
+      var m = document.querySelector('.modal');
+      if (m) { m.click(); return true; }        // klik latar modal = tutup
+      if (window.Player && Player.cur) { esc(); return true; }
+      if (window.State && State.stack && State.stack.length) { UI.back(); return true; }
+      if (window.State && State.tab && State.tab !== 'home') { State.tab = 'home'; State.film = null; render(); return true; }
+    } catch (e) { send('log', 'aphBack ' + e.message); }
+    return false;
+  };
+
+  /* ---- Navigasi remote (D-pad): pindah fokus ke elemen terdekat di arah panah ---- */
+  var css = document.createElement('style');
+  css.textContent =
+    'body.kbd :focus{outline:3px solid #fff!important;outline-offset:3px;border-radius:12px}' +
+    'body.kbd .poster:focus,body.kbd [data-act]:focus{transform:scale(1.06);transition:transform .12s;z-index:2;position:relative}' +
+    'body.kbd .field:focus{outline-offset:0}';
+  document.head.appendChild(css);
+  var DIRS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  var SEL = 'button:not([disabled]),a[href],input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"]),[data-act]';
+  function candidates() {
+    var scope = document.querySelector('.modal') || document;
+    return Array.prototype.filter.call(scope.querySelectorAll(SEL), function (x) {
+      var r = x.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4 || r.bottom < -innerHeight || r.top > innerHeight * 2) return false;
+      var st = getComputedStyle(x);
+      return st.visibility !== 'hidden' && st.pointerEvents !== 'none' && x.offsetParent !== null;
+    });
+  }
+  function focusEl(x) {
+    if (x.tabIndex < 0 && !x.hasAttribute('tabindex')) x.setAttribute('tabindex', '-1');
+    x.focus({ preventScroll: true });
+    x.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  }
+  function move(dir) {
+    var els = candidates(), cur = document.activeElement;
+    if (!cur || cur === document.body || els.indexOf(cur) < 0) {
+      var vis = els.filter(function (x) { var r = x.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; });
+      var main = vis.filter(function (x) { return x.getBoundingClientRect().left > 120; });  // utamakan konten, bukan rail kiri
+      var first = main[0] || vis[0] || els[0];
+      if (first) focusEl(first);
+      return !!first;
+    }
+    var c = cur.getBoundingClientRect(), best = null, bs = 1e9;
+    els.forEach(function (x) {
+      if (x === cur || x.contains(cur) || cur.contains(x)) return;
+      var r = x.getBoundingClientRect();
+      // jarak tepi ke tepi di arah gerak, dan selisih pusat di arah tegak lurus
+      var along = dir[0] > 0 ? r.left - c.right : dir[0] < 0 ? c.left - r.right : dir[1] > 0 ? r.top - c.bottom : c.top - r.bottom;
+      if (along < -Math.min(c.width, c.height) / 2) return;
+      var side = dir[0] ? Math.abs((r.top + r.height / 2) - (c.top + c.height / 2)) : Math.abs((r.left + r.width / 2) - (c.left + c.width / 2));
+      var overlap = dir[0] ? Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top) : Math.min(r.right, c.right) - Math.max(r.left, c.left);
+      var sc = Math.max(along, 0) + side * (overlap > 0 ? 0.6 : 2.5);
+      if (sc < bs) { bs = sc; best = x; }
+    });
+    if (best) focusEl(best);
+    return !!best;
+  }
+  var MEDIA = { MediaPlayPause: ' ', MediaPlay: ' ', MediaPause: ' ', MediaFastForward: 'ArrowRight', MediaRewind: 'ArrowLeft', MediaTrackNext: 'n' };
+  function fire(key) { document.dispatchEvent(new KeyboardEvent('keydown', { key: key, bubbles: true, cancelable: true })); }
+
+  // Fase tangkap di window: berjalan sebelum pemutar & aplikasi.
+  window.addEventListener('keydown', function (e) {
+    document.body.classList.add('kbd');
+    var typing = /INPUT|TEXTAREA|SELECT/.test((e.target || {}).tagName || '');
+    if (window.Player && Player.cur) {
+      if (MEDIA[e.key] || (e.key === 'Enter' && !typing)) { e.preventDefault(); e.stopImmediatePropagation(); fire(MEDIA[e.key] || ' '); }
+      return;                                   // ◀ ▶ ▲ ▼ ditangani pemutar (geser / volume)
+    }
+    if (e.key === 'Enter' && !typing) {
+      var a = document.activeElement;
+      if (a && a.hasAttribute && a.hasAttribute('data-act') && !/BUTTON|A/.test(a.tagName)) { e.preventDefault(); a.click(); }
+    }
+  }, true);
+  // Fase gelembung: hanya bila aplikasi tidak memakai panah itu sendiri.
+  window.addEventListener('keydown', function (e) {
+    var d = DIRS[e.key];
+    if (!d || e.defaultPrevented || (window.Player && Player.cur)) return;
+    var t = e.target || {};
+    if (/INPUT|TEXTAREA/.test(t.tagName || '') && d[0] && t.value) return;   // kiri/kanan = geser kursor teks
+    if (move(d)) e.preventDefault();
+  });
+  window.addEventListener('pointerdown', function () { document.body.classList.remove('kbd'); }, true);
+})();
