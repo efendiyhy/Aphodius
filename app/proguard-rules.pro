@@ -3,3 +3,4 @@
 
 -keep class org.webrtc.** { *; }
 -dontwarn org.webrtc.**
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }

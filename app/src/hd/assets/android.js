@@ -37,6 +37,35 @@
     onUpd: function (cb) { return on('upd:progress', cb); },
   };
 
+  /* Pemutar: film diputar pemutar Android (TV: kendali remote; tablet: pemutar lengkap versi HP).
+     Pemutar web hanya untuk Nobar (sinkron ruangan) dan film yang sudah diunduh. */
+  window.addEventListener('load', function () {
+    if (!window.Player) return;
+    var webOpen = Player.open.bind(Player), cur = null;
+    var KEYS = ['id', 'link', 'name', 'year', 'genres', 'poster', 'added', 'synopsis', 'country', 'type', 'popular', 'recommended', 'rating', 'episodes'];
+    var pick = function (f) {   // hanya kolom data (objek film di web juga membawa cache internal yang melingkar)
+      if (!f) return null; var o = {};
+      KEYS.forEach(function (k) { var v = f[k]; if (v != null && (k !== 'poster' || typeof v === 'string')) o[k] = k === 'episodes' ? v.map(function (e) { return { n: e.n, title: e.title, link: e.link }; }) : v; });
+      return o;
+    };
+    Player.open = function (opts) {
+      var f = opts && opts.film;
+      if (!f || !f.link || opts.room || (App.downloads && App.downloads[f.id])) return webOpen(opts);
+      var next = null; try { next = opts.next ? opts.next() : null; } catch (e) {}
+      var pr = App.progress[f.id], resume = !opts.fromStart && pr && pr.dur > 0;
+      cur = opts;
+      send('play', { film: pick(f), next: pick(next), seek: resume ? pr.pos : 0, dur: resume ? pr.dur : 0 });
+    };
+    on('player:progress', function (d) { if (d && d.id) { App.saveProgress(d.id, d.pos, d.dur); if (App.emit) App.emit(); } });
+    on('player:next', function () {
+      var o = cur; if (!o) return;
+      var n = null; try { n = o.next ? o.next() : null; } catch (e) {}
+      if (!n) return;
+      if (o.onNext) o.onNext(n); else Player.open(Object.assign({}, o, { film: n, fromStart: true }));
+    });
+    on('player:closed', function () { var o = cur; cur = null; if (o && o.onBack) o.onBack(); else if (window.render) render(); });
+  });
+
   /* Tombol Kembali Android: tutup lapisan teratas; false = keluar aplikasi. */
   window.aphBack = function () {
     var esc = function () { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); };

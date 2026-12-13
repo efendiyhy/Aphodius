@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "Aphodius"
-include(":app", ":tablet")
+include(":app")

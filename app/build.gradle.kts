@@ -6,6 +6,15 @@ plugins {
 val vName = (project.findProperty("versionName") as String?) ?: "1.0.0"
 val vCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
 
+// Varian "hd" (tablet & Android TV): antarmuka PC (windows/renderer) dipakai apa adanya, android.js disisipkan.
+val rendererAssets = tasks.register<Copy>("rendererAssets") {
+    from(rootProject.file("windows/renderer"))
+    into(layout.buildDirectory.dir("renderer"))
+    filesMatching("index.html") {
+        filter { it.replace("<script src=\"vendor/hls.min.js\"></script>", "<script src=\"android.js\"></script><script src=\"vendor/hls.min.js\"></script>") }
+    }
+}
+
 android {
     namespace = "id.sengkuni.aphodius"
     compileSdk = 34
@@ -37,6 +46,16 @@ android {
         }
     }
 
+    flavorDimensions += "ui"
+    productFlavors {
+        create("phone") { dimension = "ui" }
+        create("hd") {
+            dimension = "ui"
+            applicationId = "id.sengkuni.aphodius.tablet"   // sama dengan rilis HD 1.20.0, jadi bisa diperbarui di atasnya
+        }
+    }
+    sourceSets["hd"].assets.srcDirs("src/hd/assets", layout.buildDirectory.dir("renderer"))
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -47,6 +66,8 @@ android {
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
+
+tasks.named("preBuild") { dependsOn(rendererAssets) }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")

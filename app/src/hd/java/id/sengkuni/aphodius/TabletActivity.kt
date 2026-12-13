@@ -1,4 +1,4 @@
-package id.sengkuni.aphodius.tablet
+package id.sengkuni.aphodius
 
 /* Aphodius HD (tablet & Android TV, landscape): antarmuka versi PC (windows/renderer) di WebView.
    Pengganti "preload" Electron ada di assets/android.js; pekerjaan native (buka link, unduhan, pembaruan,
@@ -99,6 +99,7 @@ class TabletActivity : Activity() {
         }
         root.addView(web)
         setContentView(root)
+        HdPlay.emitFn = { ch, d -> emit(ch, d) }
         immersive()
         web.loadUrl("file:///android_asset/index.html")
     }
@@ -118,11 +119,12 @@ class TabletActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) immersive() }
     override fun onPause() {
+        if (HdPlay.req != null) { super.onPause(); return }   // pemutar native di depan: web tetap aktif untuk menerima progres & episode berikutnya
         web.evaluateJavascript("document.querySelectorAll('video').forEach(function(v){v.pause()})", null)
         web.onPause(); super.onPause()
     }
     override fun onResume() { super.onResume(); web.onResume() }
-    override fun onDestroy() { web.destroy(); super.onDestroy() }
+    override fun onDestroy() { HdPlay.emitFn = null; web.destroy(); super.onDestroy() }
 
     @Suppress("DEPRECATION")
     private fun immersive() {
@@ -197,6 +199,7 @@ class TabletActivity : Activity() {
     }
 
     private fun handle(name: String, a: Any?): Any? = when (name) {
+        "play" -> { HdPlay.start(this, a as JSONObject); null }
         "open" -> { openExternal(a as? String ?: ""); null }
         "meta" -> JSONObject().put("version", BuildConfig.VERSION_NAME).put("portable", false).put("installed", true)
             .put("canUpdate", true).put("platform", "android").put("tv", isTv())

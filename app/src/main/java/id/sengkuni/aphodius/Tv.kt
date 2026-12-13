@@ -565,7 +565,7 @@ private fun TvSettings(s: AppState, nav: TvNav) {
 
 /* ---------------- Pemutar ---------------- */
 @Composable
-private fun TvPlayer(film: Film, series: Film, hasNext: Boolean, s: AppState, onBack: () -> Unit, onNext: () -> Unit) {
+internal fun TvPlayer(film: Film, series: Film, hasNext: Boolean, s: AppState, onBack: () -> Unit, onNext: () -> Unit) {
     val ctx = LocalContext.current
     val player = remember {
         ExoPlayer.Builder(ctx).build().apply {
