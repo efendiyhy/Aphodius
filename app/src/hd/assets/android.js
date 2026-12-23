@@ -81,12 +81,57 @@
   };
 
   /* ---- Navigasi remote (D-pad): pindah fokus ke elemen terdekat di arah panah ---- */
+  // Sorotan fokus remote: cincin gradasi aqua -> ungu -> merah muda (bukan outline kotak; outline membulat baru ada di WebView 94+).
   var css = document.createElement('style');
   css.textContent =
-    'body.kbd :focus{outline:3px solid #fff!important;outline-offset:3px;border-radius:12px}' +
-    'body.kbd .poster:focus,body.kbd [data-act]:focus{transform:scale(1.06);transition:transform .12s;z-index:2;position:relative}' +
-    'body.kbd .field:focus{outline-offset:0}';
+    'body.kbd :focus{outline:none!important}' +
+    'body.kbd [data-act]:focus,body.kbd button:focus,body.kbd a:focus{position:relative;z-index:3;' +
+      'box-shadow:0 0 0 3px #22c7ec,0 0 0 6px rgba(167,139,250,.75),0 0 0 9px rgba(244,114,182,.35),0 12px 34px rgba(34,199,236,.45)!important;' +
+      '-webkit-transform:scale(1.06);transform:scale(1.06);-webkit-transition:-webkit-transform .15s,box-shadow .15s;transition:transform .15s,box-shadow .15s}' +
+    'body.kbd [data-act]:focus::after,body.kbd button:focus::after{content:"";position:absolute;top:0;left:0;right:0;bottom:0;border-radius:inherit;pointer-events:none;' +
+      'background:linear-gradient(135deg,rgba(34,199,236,.28),rgba(167,139,250,.18) 50%,rgba(244,114,182,.24))}' +
+    'body.kbd input:focus,body.kbd textarea:focus,body.kbd select:focus{box-shadow:0 0 0 3px #22c7ec,0 0 0 6px rgba(167,139,250,.6)!important}' +
+    // kartu film: cincin & gradasi di poster (bersudut bulat), di sisi dalam agar tidak terpotong baris
+    'body.kbd .card:focus{box-shadow:none!important;-webkit-transform:scale(1.04);transform:scale(1.04)}' +
+    'body.kbd .card:focus::after{display:none}' +
+    'body.kbd .card:focus .poster{box-shadow:inset 0 0 0 3px #22c7ec,inset 0 0 0 6px rgba(167,139,250,.8),0 14px 30px rgba(34,199,236,.35)}' +
+    'body.kbd .card:focus .poster::after{content:"";position:absolute;top:0;left:0;right:0;bottom:0;border-radius:inherit;pointer-events:none;' +
+      'background:linear-gradient(160deg,rgba(34,199,236,.35),rgba(167,139,250,.15) 45%,rgba(244,114,182,.35));box-shadow:inset 0 0 0 3px #22c7ec,inset 0 0 0 6px rgba(167,139,250,.8)}' +
+    'body.kbd .card:focus .t{color:#22c7ec}';
   document.head.appendChild(css);
+
+  /* WebView lama (Chrome < 84) belum kenal "gap" pada flexbox: ganti dengan margin untuk aturan flex yang memakai gap. */
+  var chrome = +((navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || 0);
+  (function gapFix() {
+    var t = document.createElement('div'); t.style.cssText = 'display:flex;flex-direction:column;row-gap:1px;position:absolute';
+    t.appendChild(document.createElement('div')); t.appendChild(document.createElement('div'));
+    document.body.appendChild(t); var ok = t.scrollHeight === 1; t.remove();
+    if (ok) return;
+    var out = [];
+    Array.prototype.forEach.call(document.styleSheets, function (sh) {
+      var rules; try { rules = sh.cssRules; } catch (e) { return; }
+      Array.prototype.forEach.call(rules || [], function (r) {
+        if (!r.style || !r.selectorText) return;
+        var rg = r.style.rowGap || r.style.gridRowGap, cg = r.style.columnGap || r.style.gridColumnGap;
+        if (!rg && !cg) return;
+        var d = r.style.display; if (/grid/.test(d)) return;           // grid sudah lama mendukung gap
+        var el = !d && document.querySelector(r.selectorText); if (!d && el && /grid/.test(getComputedStyle(el).display)) return;
+        var col = /column/.test(r.style.flexDirection || r.style.flexFlow || '');
+        var wrap = /wrap/.test(r.style.flexWrap || r.style.flexFlow || '');
+        r.selectorText.split(',').forEach(function (sel) {
+          sel = sel.trim();
+          if (wrap) out.push(sel + '>*{margin:0 ' + (cg || '0') + ' ' + (rg || '0') + ' 0}');
+          else out.push(sel + '>*+*{' + (col ? 'margin-top:' + (rg || cg) : 'margin-left:' + (cg || rg)) + '}');
+        });
+      });
+    });
+    var st = document.createElement('style'); st.textContent = out.join('\n'); document.head.appendChild(st);
+    send('log', 'gap-polyfill aktif (' + out.length + ' aturan), Chrome ' + chrome);
+  })();
+  if (chrome && chrome < 84) window.addEventListener('load', function () {
+    setTimeout(function () { if (window.toast) toast('WebView TV ini versi lama (' + chrome + '). Perbarui "Android System WebView" agar tampilan lebih rapi.'); }, 2500);
+  });
+
   var DIRS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   var SEL = 'button:not([disabled]),a[href],input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"]),[data-act]';
   function candidates() {
