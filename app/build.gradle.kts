@@ -49,6 +49,10 @@ android {
     flavorDimensions += "ui"
     productFlavors {
         create("phone") { dimension = "ui" }
+        create("tv") {
+            dimension = "ui"
+            applicationId = "id.sengkuni.aphodius.tv"   // Aphodius TV: antarmuka TV native, tanpa WebView (aman untuk TV box lama)
+        }
         create("hd") {
             dimension = "ui"
             applicationId = "id.sengkuni.aphodius.tablet"   // sama dengan rilis HD 1.20.0, jadi bisa diperbarui di atasnya

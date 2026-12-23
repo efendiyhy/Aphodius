@@ -37,7 +37,7 @@ jobs:
         id: build
         run: |
           set -o pipefail
-          gradle :app:assemblePhoneRelease :app:assembleHdRelease --no-daemon --stacktrace \
+          gradle :app:assemblePhoneRelease :app:assembleHdRelease :app:assembleTvRelease --no-daemon --stacktrace \
             -PversionName="${{ steps.ver.outputs.name }}" -PversionCode="${{ steps.ver.outputs.code }}" 2>&1 | tee build.log
 
       - name: Siapkan APK
@@ -46,6 +46,7 @@ jobs:
           mkdir -p dist
           cp app/build/outputs/apk/phone/release/app-phone-release.apk "dist/Aphodius-${{ steps.ver.outputs.name }}.apk"
           cp app/build/outputs/apk/hd/release/app-hd-release.apk "dist/Aphodius-HD-${{ steps.ver.outputs.name }}.apk"
+          cp app/build/outputs/apk/tv/release/app-tv-release.apk "dist/Aphodius-TV-${{ steps.ver.outputs.name }}.apk"
           ls -la dist
 
       - name: Unggah artefak

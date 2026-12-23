@@ -37,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
@@ -105,6 +106,10 @@ private class TvNav {
     fun row(k: String) = rows.getOrPut(k) { LazyListState() }
     fun grid(k: String) = grids.getOrPut(k) { LazyGridState() }
 }
+
+/** Sorotan fokus remote: gradasi aqua -> ungu -> merah muda (sama dengan versi PC/HD). */
+private val FocusGrad = Brush.linearGradient(listOf(Color(0xFF22C7EC), Color(0xFFA78BFA), Color(0xFFF472B6)))
+private fun Modifier.focBg(foc: Boolean, off: Color) = if (foc) background(FocusGrad) else background(off)
 
 private val SAFE_X = 56.dp           // batas aman overscan TV
 private val RAIL = 84.dp
@@ -214,19 +219,19 @@ private fun TvRail(tab: TvTab, hasUpdate: Boolean, onTab: (TvTab) -> Unit) {
                 val on = t == tab
                 Row(
                     Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp))
-                        .background(if (foc) Color.White else if (on) C.Aqua.copy(alpha = .16f) else Color.Transparent)
+                        .focBg(foc, if (on) C.Aqua.copy(alpha = .16f) else Color.Transparent)
                         .focusRequester(sel.getValue(t))
                         .clickable(interactionSource = src, indication = null) { onTab(t) }
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box {
-                        Icon(t.icon, t.label, tint = if (foc) Color.Black else if (on) C.Aqua else C.Muted, modifier = Modifier.size(24.dp))
+                        Icon(t.icon, t.label, tint = if (foc) Color.White else if (on) C.Aqua else C.Muted, modifier = Modifier.size(24.dp))
                         if (t == TvTab.Settings && hasUpdate) Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(C.Gold))
                     }
                     if (open) {
                         Spacer(Modifier.width(16.dp))
-                        Text(t.label, fontSize = 16.sp, maxLines = 1, fontWeight = if (on || foc) FontWeight.Bold else FontWeight.Medium, color = if (foc) Color.Black else if (on) Color.White else C.Muted)
+                        Text(t.label, fontSize = 16.sp, maxLines = 1, fontWeight = if (on || foc) FontWeight.Bold else FontWeight.Medium, color = if (foc || on) Color.White else C.Muted)
                     }
                 }
             }
@@ -251,11 +256,11 @@ private fun TvButton(text: String, icon: ImageVector?, modifier: Modifier = Modi
     val sc by animateFloatAsState(if (foc) 1.06f else 1f, label = "b")
     Row(
         modifier.scale(sc).height(50.dp).clip(RoundedCornerShape(25.dp))
-            .background(if (foc) Color.White else if (primary) C.Aqua.copy(alpha = .9f) else Color.White.copy(alpha = .12f))
+            .focBg(foc, if (primary) C.Aqua.copy(alpha = .9f) else Color.White.copy(alpha = .12f))
             .clickable(interactionSource = src, indication = null, onClick = onClick).padding(horizontal = 26.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val fg = if (foc) Color.Black else if (primary) C.OnAqua else Color.White
+        val fg = if (foc) Color.White else if (primary) C.OnAqua else Color.White
         if (icon != null) { Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(10.dp)) }
         Text(text, color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
@@ -266,19 +271,20 @@ private fun TvCard(f: Film, key: String, nav: TvNav, s: AppState, width: Dp = 15
     val src = remember { MutableInteractionSource() }
     val foc by src.collectIsFocusedAsState()
     val fr = remember { FocusRequester() }
-    val sc by animateFloatAsState(if (foc) 1.1f else 1f, label = "c")
+    val sc by animateFloatAsState(if (foc) 1.08f else 1f, label = "c")
     LaunchedEffect(foc) { if (foc) nav.focused = f }
     LaunchedEffect(Unit) {
         if (nav.restore == key) { withFrameNanos { }; if (runCatching { fr.requestFocus() }.isSuccess) nav.restore = null }
     }
     val p = s.lastProg(f)
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(14.dp)
     Column(
         Modifier.width(width).zIndex(if (foc) 1f else 0f).scale(sc).focusRequester(fr)
             .clickable(interactionSource = src, indication = null) { nav.clicked = key; onClick() }
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).then(if (foc) Modifier.border(3.dp, Color.White, shape) else Modifier)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
             Poster(f, Modifier.fillMaxSize(), shape)
+            if (foc) Box(Modifier.fillMaxSize().clip(shape).background(Brush.linearGradient(listOf(Color(0x5922C7EC), Color(0x26A78BFA), Color(0x59F472B6)))).border(3.dp, FocusGrad, shape))
             if (rank > 0) Text(
                 "$rank", fontSize = 46.sp, fontWeight = FontWeight.Black, color = Color.White,
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp),
@@ -293,7 +299,7 @@ private fun TvCard(f: Film, key: String, nav: TvNav, s: AppState, width: Dp = 15
         }
         Text(
             f.name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = if (foc) Color.White else C.Muted, fontWeight = if (foc) FontWeight.Bold else FontWeight.Medium,
+            color = if (foc) C.Aqua else C.Muted, fontWeight = if (foc) FontWeight.Bold else FontWeight.Medium,
             modifier = Modifier.padding(top = 8.dp),
         )
     }
@@ -334,29 +340,43 @@ private fun TvHome(s: AppState, nav: TvNav, open: (Film) -> Unit, play: (Film) -
     DefaultFocus(nav, playReq)
 
     Box(Modifier.fillMaxSize()) {
-        TvBackdrop(hero)
         if (hero == null) {
             Text(if (s.netError) "Tidak bisa memuat film. Periksa koneksi internet TV." else "Belum ada film.", color = C.Muted, fontSize = 18.sp, modifier = Modifier.align(Alignment.Center))
             return@Box
         }
         Column(Modifier.fillMaxSize()) {
-            // Panel info film yang sedang difokus
-            Column(Modifier.fillMaxWidth().weight(0.46f).padding(start = SAFE_X - 16.dp, top = 30.dp, end = SAFE_X), verticalArrangement = Arrangement.Bottom) {
-                Text(hero.kind.uppercase(), color = C.Aqua, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                Text(hero.name, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.6f).padding(top = 4.dp))
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (hero.rating > 0) { Icon(Ic.Star, null, tint = C.Gold, modifier = Modifier.size(16.dp)); Text(" %.1f   ".format(hero.rating), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
-                    Text(meta(hero), color = C.Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Banner seperti versi PC: kartu bersudut bulat, info di kiri, poster di kanan
+            val heroShape = RoundedCornerShape(28.dp)
+            Box(Modifier.fillMaxWidth().weight(0.5f).padding(start = SAFE_X - 16.dp, end = SAFE_X, top = 22.dp).clip(heroShape).background(Color(0xFF08121F))) {
+                Crossfade(hero, Modifier.fillMaxSize(), label = "hero") { cur -> Poster(cur, Modifier.fillMaxSize().alpha(0.28f), RectangleShape) }
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF2060C16), 0.38f to Color(0xBF060C16), 0.7f to Color(0x26060C16), 1f to Color(0x59060C16))))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color(0xB3060C16))))
+                Crossfade(hero, Modifier.align(Alignment.CenterEnd).padding(end = 36.dp, top = 18.dp, bottom = 18.dp).fillMaxHeight().aspectRatio(2f / 3f), label = "art") { cur ->
+                    Poster(cur, Modifier.fillMaxSize(), RoundedCornerShape(20.dp))
                 }
-                if (hero.synopsis.isNotBlank()) Text(hero.synopsis, color = Color.White.copy(alpha = .8f), fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(0.52f).padding(top = 10.dp))
-                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    val pr = s.lastProg(hero)
-                    TvButton(if (pr != null && pr.frac in 0.02f..0.95f) "Lanjutkan" else "Putar", Ic.PlayFill, Modifier.focusRequester(playReq), primary = true) { play(hero) }
-                    TvButton("Detail", Ic.Eps) { open(hero) }
-                    TvButton(if (hero.id in s.favs) "Di Daftarku" else "Daftarku", if (hero.id in s.favs) Ic.Check else Ic.Plus) { s.toggleFav(hero.id) }
+                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.62f).padding(start = 36.dp, bottom = 22.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        BeetleMark(18.dp); Spacer(Modifier.width(8.dp))
+                        Text("APHODIUS", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, color = Color(0xFFDFE9F3))
+                    }
+                    Text(hero.name.uppercase(), fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Black, letterSpacing = 5.sp, color = Color(0xFFC9DFF0),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp, bottom = 10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(meta(hero), fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (hero.rating > 0) { Spacer(Modifier.width(14.dp)); Icon(Ic.Star, null, tint = Color.White, modifier = Modifier.size(15.dp)); Text(" %.1f".format(hero.rating), fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                    }
+                    val rank = s.top10(films).indexOfFirst { it.id == hero.id }
+                    if (rank >= 0) Text("#${rank + 1} di Top 10 hari ini", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = C.Aqua, modifier = Modifier.padding(top = 6.dp))
+                    if (hero.synopsis.isNotBlank()) Text(hero.synopsis, color = Color(0xFFC6D3E0), fontSize = 13.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                    Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val pr = s.lastProg(hero)
+                        TvButton(if (pr != null && pr.frac in 0.02f..0.95f) "Lanjutkan" else "Putar", Ic.PlayFill, Modifier.focusRequester(playReq), primary = true) { play(hero) }
+                        TvButton("Info lengkap", Ic.Eps) { open(hero) }
+                        TvButton(if (hero.id in s.favs) "Di Daftarku" else "Daftarku", if (hero.id in s.favs) Ic.Check else Ic.Plus) { s.toggleFav(hero.id) }
+                    }
                 }
             }
-            LazyColumn(Modifier.fillMaxWidth().weight(0.54f), state = nav.home, contentPadding = PaddingValues(top = 14.dp, bottom = 40.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(0.5f), state = nav.home, contentPadding = PaddingValues(top = 14.dp, bottom = 40.dp)) {
                 itemsIndexed(shelves, key = { _, sh -> sh.title }) { _, sh ->
                     Column(Modifier.padding(bottom = 12.dp)) {
                         Text(sh.title, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = SAFE_X - 16.dp, bottom = 10.dp))
@@ -442,9 +462,9 @@ private fun TvKey(label: String, modifier: Modifier, req: FocusRequester? = null
     val foc by src.collectIsFocusedAsState()
     Box(
         modifier.height(44.dp).then(if (req != null) Modifier.focusRequester(req) else Modifier).clip(RoundedCornerShape(10.dp))
-            .background(if (foc) Color.White else C.Surface).clickable(interactionSource = src, indication = null, onClick = onClick),
+            .focBg(foc, C.Surface).clickable(interactionSource = src, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = if (foc) Color.Black else Color.White, fontSize = if (label.length > 1) 13.sp else 17.sp, fontWeight = FontWeight.Bold) }
+    ) { Text(label, color = Color.White, fontSize = if (label.length > 1) 13.sp else 17.sp, fontWeight = FontWeight.Bold) }
 }
 
 /* ---------------- Detail ---------------- */
@@ -490,16 +510,16 @@ private fun TvEpisode(e: Episode, i: Int, p: Prog?, key: String, nav: TvNav, onC
     LaunchedEffect(Unit) { if (nav.restore == key) { withFrameNanos { }; if (runCatching { fr.requestFocus() }.isSuccess) nav.restore = null } }
     Column(
         Modifier.width(196.dp).height(92.dp).scale(sc).focusRequester(fr).clip(RoundedCornerShape(12.dp))
-            .background(if (foc) Color.White else C.Surface.copy(alpha = .92f))
+            .focBg(foc, C.Surface.copy(alpha = .92f))
             .clickable(interactionSource = src, indication = null) { nav.clicked = key; onClick() }.padding(14.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${e.n}", fontSize = 24.sp, fontWeight = FontWeight.Black, color = if (foc) Color.Black else C.Aqua)
+            Text("${e.n}", fontSize = 24.sp, fontWeight = FontWeight.Black, color = if (foc) Color.White else C.Aqua)
             Spacer(Modifier.width(10.dp))
-            Text(e.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (foc) Color.Black else Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(e.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (p != null && p.frac > 0.02f) Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (foc) Color.Black.copy(alpha = .15f) else Color.White.copy(alpha = .15f))) {
+        if (p != null && p.frac > 0.02f) Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (foc) Color.White.copy(alpha = .25f) else Color.White.copy(alpha = .15f))) {
             Box(Modifier.fillMaxWidth(p.frac).fillMaxHeight().background(C.Aqua))
         }
     }
@@ -547,7 +567,7 @@ private fun TvSettings(s: AppState, nav: TvNav) {
                 val sc by animateFloatAsState(if (foc) 1.08f else 1f, label = "t")
                 Column(
                     Modifier.width(120.dp).scale(sc).clip(RoundedCornerShape(16.dp)).background(p.surface)
-                        .border(if (foc) 3.dp else if (on) 2.dp else 1.dp, if (foc) Color.White else if (on) p.aqua else p.outline, RoundedCornerShape(16.dp))
+                        .then(if (foc) Modifier.border(3.dp, FocusGrad, RoundedCornerShape(16.dp)) else Modifier.border(if (on) 2.dp else 1.dp, if (on) p.aqua else p.outline, RoundedCornerShape(16.dp)))
                         .clickable(interactionSource = src, indication = null) { s.setThemePref(k) }.padding(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
